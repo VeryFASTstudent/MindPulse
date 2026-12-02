@@ -259,7 +259,7 @@ async function chat() {
       <div class="row between"><div><h2>MindPulse guide</h2><small>${state.chatMode === "hosted" ? "AI-assisted response" : "Guided well-being support"}</small></div>
       ${sessions.length > 1 ? `<label class="field">Conversation history<select id="chat-history">${sessions.map(item => `<option value="${esc(id(item))}" ${id(item) === state.chatSession ? "selected" : ""}>${stamp(item.last_message_at)} · ${esc(item.status)}</option>`).join("")}</select></label>` : ""}</div>
       <div class="chat-log" id="chat-log" role="log" aria-label="Conversation">
-        ${messages.length ? messages.map(message => `<div class="message ${message.sender === "student" ? "student" : ""}"><small>${message.sender === "student" ? "" : "MindPulse"}</small>${message.sender === "student" ? "" : "<br>"}${esc(message.text)}</div>`).join("")
+        ${messages.length ? messages.map(message => `<div class="message ${message.sender === "student" ? "student" : ""}"><small>${message.sender === "student" ? "" : "MindPulse"}${message.synthetic ? (message.sender === "student" ? "Demo message" : " · Demo reply") : ""}</small>${message.sender === "student" && !message.synthetic ? "" : "<br>"}${esc(message.text)}</div>`).join("")
         : '<p class="message">How has university life been for you today?</p>'}
       </div>
       ${draft?.status === "collecting" ? '<p class="notice">A check-in is in progress. Reply with a number to continue, or type “cancel check-in” to clear the draft. You can still chat in the meantime.</p>' : ""}

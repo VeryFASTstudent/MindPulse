@@ -134,6 +134,7 @@ summary { cursor: pointer; color: var(--purple-dark); font-size: .9rem; font-wei
 .chat-log { height: clamp(240px, 49vh, 490px); overflow: auto; display: flex; flex-direction: column; gap: .65rem; padding: .35rem .2rem; }
 .message { align-self: flex-start; padding: .75rem .9rem; background: #f0eff9; border-radius: 3px 15px 15px 15px; max-width: min(92%, 660px); white-space: pre-wrap; overflow-wrap: anywhere; }
 .message.student { align-self: flex-end; background: #5644c8; color: white; border-radius: 15px 3px 15px 15px; }
+.message.student small { color: #eee9ff; }
 .chat-compose { display: grid; grid-template-columns: 1fr auto; gap: .55rem; }
 .table-scroll { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; text-align: left; font-size: .9rem; }

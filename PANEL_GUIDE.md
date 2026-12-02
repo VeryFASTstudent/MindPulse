@@ -23,6 +23,37 @@ MindPulse is a university research prototype for voluntary well-being check-ins 
 | FR-25–FR-28 | Private student trends, limited linked-parent summaries, counselor notices and referrals, cohort suppression at fewer than five opted-in students, and separate admin controls. |
 | FR-29–FR-33 | Support recommendations on elevated observed indicators and independent browsing of university and external directories. Counselors publish appointment times and accept student-confirmed bookings. External ratings require a verified source URL. |
 
+## Rehearse with preloaded accounts
+
+Use this on the presentation laptop with Docker Desktop running. The commands create a dedicated local `mindpulse_panel` database containing labeled demo conversations. Run them from the repository root. If a local MindPulse instance is already using port 3000, stop that instance first.
+
+```powershell
+docker compose up -d database
+docker compose build web
+docker compose run --rm `
+  -e MONGO_DB_NAME=mindpulse_panel `
+  -e ALLOW_DEMO_SEED=true `
+  -v "${PWD}/backend/scripts:/opt/mindpulse/backend/scripts:ro" `
+  web python -m scripts.seed_demo_data --panel
+docker compose run --rm --service-ports -e MONGO_DB_NAME=mindpulse_panel web
+```
+
+Open `http://localhost:3000`. The seed command prints the demo credentials in the terminal. Refresh the fixtures close to rehearsal day so the appointment slots and trend dates are current.
+
+| Account | What to show |
+| --- | --- |
+| `mindpulse-panel-danyal@lhr.nu.edu.pk` | Danyal’s 10 dated English and Roman Urdu chats and **Share with university support** already enabled. This is a local demo login and sends no email. |
+| `nimra.panel@example.com` | Nimra’s eight dated conversations in English and Roman Urdu |
+| `hassan.panel@example.com` | Hassan’s nine dated conversations in English and Roman Urdu |
+| `bilal@mindpulse.com` | Saved demo chat, check-in history, sustained high indicator, and an appointment waiting for a decision |
+| `parent@mindpulse.com` | Bilal and Danyal’s consented summaries in Family view |
+| `counselor@mindpulse.com` | Sustained-pattern notice in Inbox, appointment in Requests, and available times in Availability |
+| `counselor-academic@example.com` and `counselor-wellbeing@example.com` | Fictional university counselor profiles in Support, each with an available appointment |
+| `admin@mindpulse.com` | Opted-in cohort aggregate, accounts, risk policy, and audit history |
+| `live@mindpulse.com` | A clean student workspace for entering a fresh check-in and asking live questions |
+
+Accept the pending appointment as the counselor, then return to Bilal’s Support page to see the accepted status. Use the live-demo account to ask an English question and follow up in Roman Urdu. For hosted model replies, configure your approved provider on the instance and enable **Allow hosted AI replies** in that student's Privacy settings. The existing demo messages are prewritten fixtures and carry a demo label.
+
 ## Evidence and boundaries
 
 - Automated tests use an isolated MongoDB test database. The seeded sustained scenario reaches High for three consecutive days and creates one in-app event per consented recipient. The one-day-spike and sparse-history scenarios do not create an alert. These cases test software behavior.

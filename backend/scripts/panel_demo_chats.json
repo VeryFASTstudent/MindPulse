@@ -1,0 +1,35 @@
+{
+  "Danyal": [
+    ["I have two quizzes next week and I don't know which one to start with.", "Check which quiz is first, then spend 20 minutes on the topic you know least. That gives you a clear starting point."],
+    ["Aaj group project ka kaam bohat slow tha.", "Aaj ke liye group ko ek clear task aur deadline bhej do. Sab ko pata ho ga ke next step kya hai."],
+    ["I practiced my presentation and I still speak too fast.", "Try putting a pause after your first sentence. Record one slide and listen for where a pause would help."],
+    ["Kal lab hai aur report abhi aadhi hai.", "Pehle jo results ready hain unko likh lo. Phir ek baar dekho ke report mein sab se zaroori missing cheez kya hai."],
+    ["I studied in the library and finished a chapter.", "Nice work. Write down two points you remember before moving on, so tomorrow's revision is easier."],
+    ["Aaj class ke baad dost ke saath chai pi. Mood acha ho gaya.", "Acha laga sun kar. Choti si break aur dost se baat kabhi kabhi din ko kaafi behtar bana deti hai."],
+    ["I stayed up scrolling and felt tired in class.", "Try putting your phone out of reach a little before bedtime. Start with ten minutes and see if that feels doable."],
+    ["Mujhe lagta hai main class mein sawal poochne se ghabrata hoon.", "Pehle sawal notebook mein likh lo. Agar class mein bolna mushkil lagay to lecture ke baad teacher se pooch sakte ho."],
+    ["I have an exam and a project due close together. Can you help me plan?", "Block one short study session for the exam. Then pick one concrete project task you can finish today, like drafting the intro."],
+    ["Aaj thori tension hai, lekin kal ka schedule bana liya hai.", "Schedule banana acha step hai. Us mein ek choti break bhi rakh lo taake sab kuch ek saath heavy na lagay."]
+  ],
+  "Nimra": [
+    ["My group has not replied about the slides.", "Send one clear message with the slide each person owns and a time to check in. That gives everyone something specific to answer."],
+    ["Aaj assignment submit kar diya, finally!", "Wah, acha kaam! Ab thori der break le lo. Phir baqi kaam kal ke liye likh sakti ho."],
+    ["I have been staying in my room too much this week.", "A small change might help. Try studying in a common area for one session or ask a friend for a short walk."],
+    ["Kal viva hai. Mujhe answers yaad hain lekin bolte waqt blank ho jati hoon.", "Ek dost ko bolo ke do questions randomly poochay. Answers ko zor se bol kar practice karna viva jaisa feel de sakta hai."],
+    ["The viva went better than I expected.", "That's nice to hear. What did you do before it that you'd like to try again next time?"],
+    ["Aaj ghar aur uni dono ka kaam tha. Time kam lag raha tha.", "Dono taraf ka kaam ho to din busy lagta hai. Ek zaroori kaam aaj ke liye rakh lo aur ek kal ke liye."],
+    ["I finished my notes but keep comparing myself with classmates.", "You have already made progress on your notes. For tomorrow, pick one topic to improve based on what you need, rather than what classmates did."],
+    ["Aaj parhai ke baad walk ki aur mood better tha.", "Yeh acha hai ke walk se aap ko break mila. Kal agar time ho to choti si walk dobara try kar sakti ho."]
+  ],
+  "Hassan": [
+    ["I missed the first lecture because of traffic.", "Ask a classmate for the key points and check the course outline for the topic. Ten minutes of catch-up today can make the next lecture easier."],
+    ["Aaj coding lab samajh nahi aayi. Baqi sab jaldi finish kar gaye.", "Apna kaam doosron ke time se compare karna zaroori nahi. Pehle woh step likho jahan confusion hui aur TA se wahi poochho."],
+    ["My friend helped me understand the lab today.", "That sounds like a good study session. Try explaining one step back to them or writing it in your own words."],
+    ["Kal subah class hai lekin neend late aati hai.", "Aaj raat sone se pehle phone thori der side par rakho aur subah ka alarm pehle set kar lo."],
+    ["I just got my quiz result. It was lower than I hoped.", "That can be disappointing. Pick one question you missed and review why before deciding how to study for the next quiz."],
+    ["Aaj ghar pe sab theek tha. Shaam ko football bhi kheli.", "Acha laga sun kar. Football jaisi break se uni ke routine mein thora balance aa sakta hai."],
+    ["I keep putting off the report because the topic feels too big.", "Write a three-line outline first. Then draft just one section. You can fill in the rest after you have something on the page."],
+    ["Report ka pehla section aaj likh liya. Ab itna mushkil nahi lag raha.", "Pehla section ho gaya, great. Agla hissa shuru karne se pehle us ke do points likh lo."],
+    ["I want to ask my teacher for feedback without sounding unprepared.", "Ask one specific question about something you already tried. For example, say which part you revised and what you're unsure about."]
+  ]
+}

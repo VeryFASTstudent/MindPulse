@@ -17,11 +17,15 @@ from bson import ObjectId
 
 from app.auth.security import hash_password
 from app.auth.schemas import UserRegister, UserRole
+from app.auth.service import register_user
 from app.behavior.schemas import CheckinRequest
 from app.behavior.service import submit_checkin
 from app.baseline.service import build_baseline
+from app.consent.schemas import ConsentUpdate
+from app.consent.service import update_student_consent
 from app.db.indexes import create_indexes
 from app.db.mongodb import close_mongo_connection, connect_to_mongo, get_database
+from app.referral.service import create_referral_request, set_counselor_slots
 from app.risk_engine.service import get_risk_status
 from app.chat.guardrails import CRISIS_PATTERN, normalize_text
 
@@ -41,6 +45,15 @@ ALL_EMAILS = STUDENT_EMAILS + [
     "admin@mindpulse.com",
     "live@mindpulse.com",
 ]
+PANEL_STUDENTS = {
+    "Danyal": "mindpulse-panel-danyal@lhr.nu.edu.pk",
+    "Nimra": "nimra.panel@example.com",
+    "Hassan": "hassan.panel@example.com",
+}
+PANEL_COUNSELORS = {
+    "counselor-academic@example.com": ("Academic Support Counselor (Demo)", "Exam stress and study routines"),
+    "counselor-wellbeing@example.com": ("Student Well-being Counselor (Demo)", "Adjusting to university and everyday stress"),
+}
 
 CHECKINS: dict[str, list[dict[str, Any] | None]] = {
     "aisha@mindpulse.com": [
@@ -113,12 +126,13 @@ def _account(email: str, role: str, name: str, **extra: Any) -> dict[str, Any]:
     }
 
 
-async def _delete_demo_data(db: Any) -> None:
+async def _delete_demo_data(db: Any, *, panel: bool = False) -> None:
+    emails = ALL_EMAILS + [*PANEL_STUDENTS.values(), *PANEL_COUNSELORS] if panel else ALL_EMAILS
     demo_users = await db.users.find(
-        {"email": {"$in": ALL_EMAILS}}, {"_id": 1}
+        {"email": {"$in": emails}}, {"_id": 1}
     ).to_list(length=100)
     demo_ids = [user["_id"] for user in demo_users]
-    await db.users.delete_many({"email": {"$in": ALL_EMAILS}})
+    await db.users.delete_many({"email": {"$in": emails}})
     for collection in (
         "student_profiles", "consents", "baselines", "behavioral_signals",
         "sentiment_results", "risk_scores", "chat_sessions", "messages",
@@ -230,12 +244,89 @@ async def _seed_student(db: Any, email: str, user: dict[str, Any], chats: dict[s
             )
 
 
-async def seed(reset: bool) -> None:
+async def _seed_panel_appointments(db: Any, student: dict[str, Any]) -> None:
+    counselor = await db.users.find_one({"email": "counselor@mindpulse.com", "synthetic": True})
+    profile = await db.counselors.find_one({"user_id": counselor["_id"]})
+    tomorrow = (_day_start(datetime.now(timezone.utc).date()) + timedelta(days=1)).replace(tzinfo=timezone.utc)
+    slots = [tomorrow + timedelta(hours=hour) for hour in (8, 9, 10)]
+    await set_counselor_slots(db, counselor["_id"], slots)
+    request = await create_referral_request(
+        db, student, profile["_id"], student_confirmed=True, slot_start=slots[0],
+    )
+    await db.appointments.update_one({"_id": request["_id"]}, {"$set": {"synthetic": True}})
+
+
+async def _seed_named_panel_accounts(db: Any, today: date) -> None:
+    transcript = json.loads(Path(__file__).with_name("panel_demo_chats.json").read_text(encoding="utf-8"))
+    for name, email in PANEL_STUDENTS.items():
+        danyal = name == "Danyal"
+        student = await register_user(db, UserRegister(
+            email=email, password=PASSWORD, full_name=name, role=UserRole.student,
+            program="Computer Science", semester=5, allow_wellbeing_analysis=True,
+        ))
+        student_id = student["_id"]
+        await db.users.update_one({"_id": student_id}, {"$set": {"synthetic": True}})
+        await db.student_profiles.update_one({"user_id": student_id}, {"$set": {"synthetic": True}})
+        await update_student_consent(db, student_id, ConsentUpdate(
+            share_summary_with_parent=danyal,
+            share_with_university_support=danyal,
+            allow_referral_data_share=True,
+        ))
+        if danyal:
+            await db.users.update_one(
+                {"email": "parent@mindpulse.com", "synthetic": True},
+                {"$addToSet": {"linked_student_ids": student_id}},
+            )
+
+        conversations = transcript[name]
+        for index, (message, reply) in enumerate(conversations):
+            day = _day_start(today - timedelta(days=len(conversations) - index))
+            session_id = ObjectId()
+            started = day + timedelta(hours=14)
+            replied = started + timedelta(minutes=2)
+            await db.chat_sessions.insert_one({
+                "_id": session_id, "student_id": student_id, "started_at": started,
+                "last_message_at": replied, "status": "closed", "synthetic": True,
+            })
+            await db.messages.insert_many([
+                {"session_id": session_id, "student_id": student_id, "sender": "student",
+                 "text": message, "created_at": started, "synthetic": True},
+                {"session_id": session_id, "student_id": student_id, "sender": "assistant",
+                 "text": reply, "created_at": replied, "response_mode": "guided", "synthetic": True},
+            ])
+            signal = await submit_checkin(db, student_id, CheckinRequest(
+                self_rated_stress=4 + index % 3, workload=5 + index % 3,
+                sleep_hours=7 - index % 3 * 0.5, activity_score=5 + index % 2,
+            ), as_of=day)
+            await db.behavioral_signals.update_one(
+                {"_id": signal["_id"]}, {"$set": {"synthetic": True, "chat_messages_count": 1}},
+            )
+
+    tomorrow = (_day_start(today) + timedelta(days=1)).replace(tzinfo=timezone.utc)
+    for index, (email, (name, specialization)) in enumerate(PANEL_COUNSELORS.items()):
+        counselor = _account(email, "counselor", name)
+        await db.users.insert_one(counselor)
+        await db.counselors.insert_one({
+            "user_id": counselor["_id"], "full_name": name, "specialization": specialization,
+            "contact_email": email, "availability": "Demo appointment times", "is_active": True,
+            "synthetic": True,
+        })
+        await set_counselor_slots(
+            db, counselor["_id"], [tomorrow + timedelta(hours=11 + index)],
+        )
+
+
+async def seed(reset: bool, *, panel: bool = False) -> None:
     if os.getenv("ALLOW_DEMO_SEED", "").lower() != "true":
         raise SystemExit("Refusing demo seed: set ALLOW_DEMO_SEED=true explicitly.")
     await connect_to_mongo()
     db = get_database()
     try:
+        if panel and (
+            db.name != "mindpulse_panel"
+            or await db.users.find_one({"synthetic": {"$ne": True}}, {"_id": 1})
+        ):
+            raise SystemExit("Panel fixtures require the dedicated mindpulse_panel database with no real accounts.")
         await create_indexes(db)
         conflicts = await db.users.find(
             {"email": {"$in": ALL_EMAILS}, "synthetic": {"$ne": True}},
@@ -246,7 +337,7 @@ async def seed(reset: bool) -> None:
             raise SystemExit(f"Refusing to mix demo data with real accounts: {emails}")
         existing_demo = await db.users.find_one({"email": {"$in": ALL_EMAILS}, "synthetic": True})
         if reset or existing_demo is not None:
-            await _delete_demo_data(db)
+            await _delete_demo_data(db, panel=panel)
         students = await _seed_accounts(db)
         chats = _load_chats()
         today = datetime.now(timezone.utc).date()
@@ -268,6 +359,9 @@ async def seed(reset: bool) -> None:
             {"student_id": {"$in": student_ids}}, {"$set": {"synthetic": True}}
         )
         bilal = students["bilal@mindpulse.com"]
+        if panel:
+            await _seed_panel_appointments(db, bilal)
+            await _seed_named_panel_accounts(db, today)
         bilal_result = results["bilal@mindpulse.com"]
         if bilal_result["risk_level"] == "HIGH" and bilal_result["consecutive_days_at_level"] >= 3:
             await db.escalation_events.update_many(
@@ -284,6 +378,12 @@ async def seed(reset: bool) -> None:
         print(f"counselor\tcounselor@mindpulse.com\t{PASSWORD}\tdemo counselor profile")
         print(f"admin\tadmin@mindpulse.com\t{PASSWORD}\taggregate dashboard")
         print(f"student\tlive@mindpulse.com\t{PASSWORD}\tempty live-demo account")
+        if panel:
+            for name, email in PANEL_STUDENTS.items():
+                share_note = "university sharing enabled" if name == "Danyal" else "demo chat history"
+                print(f"student\t{email}\t{PASSWORD}\t{name}, {share_note}")
+            for email, (name, _) in PANEL_COUNSELORS.items():
+                print(f"counselor\t{email}\t{PASSWORD}\t{name}")
         for email, result in results.items():
             if email == "bilal@mindpulse.com" and result["risk_level"] != "HIGH":
                 print(f"WARNING: Bilal actual result was {result}; adjust persona values, not the engine.")
@@ -298,8 +398,9 @@ async def seed(reset: bool) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--reset", action="store_true", help="delete synthetic demo data before recreating it")
+    parser.add_argument("--panel", action="store_true", help="add evaluator appointment scenarios in mindpulse_panel")
     args = parser.parse_args()
-    asyncio.run(seed(args.reset))
+    asyncio.run(seed(args.reset, panel=args.panel))
 
 
 if __name__ == "__main__":

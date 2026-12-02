@@ -41,7 +41,7 @@ const labels = {
   medium: "Medium",
   high: "High",
 };
-const defaultStates = { trendDays: 7, metric: "self_rated_stress", chatSession: "", chatMode: "" };
+const defaultStates = { trendDays: 7, metric: "self_rated_stress", chatSession: "" };
 const state = { ...defaultStates, user: null, page: "", authMode: "login", appInfo: null, resetToken: "", receipt: "" };
 let renderVersion = 0;
 let toastTimer;
@@ -59,6 +59,15 @@ const navButton = (label, page, glyph = "", style = "") => `<button type="button
 const utcDate = value => value ? new Date(/Z|[+-]\d\d:\d\d$/.test(value) ? value : `${value}Z`) : null;
 const day = value => value ? new Intl.DateTimeFormat("en", { month: "short", day: "numeric", timeZone: "UTC" }).format(utcDate(value)) : "—";
 const stamp = value => value ? new Intl.DateTimeFormat("en", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(utcDate(value)) : "—";
+const appointmentFormatter = new Intl.DateTimeFormat("en-PK", {
+  timeZone: "Asia/Karachi", year: "numeric", month: "short", day: "numeric",
+  hour: "numeric", minute: "2-digit",
+});
+const appointmentTime = value => `${appointmentFormatter.format(utcDate(value))} PKT`;
+const baselineProgress = risk => risk.sample_size < risk.required_sample_size &&
+  ["insufficient_data", "awaiting_checkin"].includes(risk.status)
+  ? `${risk.sample_size} of ${risk.required_sample_size} prior daily check-ins available for comparison`
+  : "";
 const shown = value => value === null || value === undefined ? "—" : esc(value);
 const first = text => text.trim().split(/\s+/)[0];
 const id = item => item._id || item.id;
@@ -202,7 +211,7 @@ async function overview() {
       ${stat("Today’s check-in", checkin ? "Complete" : "Ready to start", "Updates daily (UTC)", "check")}
       ${stat("Check-in streak", `${streak.streak} ${streak.streak === 1 ? "day" : "days"}`, "Consecutive days", "sun", "amber")}
       ${stat("Well-being indicator", risk.status === "analysis_paused" ? "Analysis paused" : esc(display(risk.risk_level)),
-        risk.status === "analysis_paused" ? "Manage in Privacy" : risk.weighted_score == null ? `${risk.sample_size} baseline observations` : `${risk.consecutive_days_at_level} days at observed level`, "pulse", "green")}
+        risk.status === "analysis_paused" ? "Manage in Privacy" : baselineProgress(risk) || (risk.weighted_score == null ? "Waiting for comparable data" : `${risk.consecutive_days_at_level} days at observed level`), "pulse", "green")}
     </div>
     <div class="split">
       <section class="card stack-tight"><div class="row between"><h2>Stress this week</h2>${navButton("View trends", "trends", "", "ghost")}</div>${chart(history, "self_rated_stress")}</section>
@@ -245,7 +254,7 @@ async function trends() {
   return `${header("Your trends", "Compare recent check-ins with your own pattern.", `<div class="segmented" aria-label="Date range">${period}</div>`)}
     <div class="split"><section class="card stack"><h2>${signalNames[state.metric]}</h2><div class="segmented" aria-label="Signal">${metricButtons}</div>
     ${chart(rows, state.metric)}${state.metric === "avg_sentiment" && model ? `<small>${model} · English-language signals · scale −1 to 1</small>` : ""}</section>
-    ${card("How the indicator is calculated", `<p>${esc(risk.message)}</p>${explanation ? `<div class="stack-tight">${explanation}</div><small>Bars show today’s deviations before weighting and smoothing.</small>` : empty("Deviation details appear once enough observations are available.")}<small>Experimental well-being indicator. Clinical assessment requires a qualified professional.</small>`)}</div>`;
+    ${card("How the indicator is calculated", `<p>${esc(risk.message)}</p>${baselineProgress(risk) ? `<p class="muted">${esc(baselineProgress(risk))}. Your baseline is built from check-ins before today.</p>` : ""}${explanation ? `<div class="stack-tight">${explanation}</div><small>Larger bars show a larger change in the direction associated with strain, such as higher stress or lower sleep, compared with your usual pattern.</small>` : ""}<small>Experimental well-being indicator. Clinical assessment requires a qualified professional.</small>`)}</div>`;
 }
 
 async function chat() {
@@ -253,10 +262,11 @@ async function chat() {
   const selected = sessions.find(item => id(item) === state.chatSession) || sessions[0];
   state.chatSession = selected ? id(selected) : "";
   const messages = selected ? await request(`/chat/sessions/${state.chatSession}/messages`) : [];
+  const latestReply = messages.findLast(message => message.sender === "assistant");
   const draft = selected?.checkin_draft;
   return `${header("Reflection chat", "Talk through university life and what’s on your mind.")}
     <section class="card stack">
-      <div class="row between"><div><h2>MindPulse guide</h2><small>${state.chatMode === "hosted" ? "AI-assisted response" : "Guided well-being support"}</small></div>
+      <div class="row between"><div><h2>MindPulse guide</h2><small>You can write in English or Roman Urdu.</small></div>
       ${sessions.length > 1 ? `<label class="field">Conversation history<select id="chat-history">${sessions.map(item => `<option value="${esc(id(item))}" ${id(item) === state.chatSession ? "selected" : ""}>${stamp(item.last_message_at)} · ${esc(item.status)}</option>`).join("")}</select></label>` : ""}</div>
       <div class="chat-log" id="chat-log" role="log" aria-label="Conversation">
         ${messages.length ? messages.map(message => `<div class="message ${message.sender === "student" ? "student" : ""}"><small>${message.sender === "student" ? "" : "MindPulse"}${message.synthetic ? (message.sender === "student" ? "Demo message" : " · Demo reply") : ""}</small>${message.sender === "student" && !message.synthetic ? "" : "<br>"}${esc(message.text)}</div>`).join("")
@@ -266,7 +276,7 @@ async function chat() {
       ${draft?.status === "awaiting_confirmation" ? `<div class="notice stack-tight"><strong>Review your daily check-in</strong>
       <span>Stress ${draft.values.stress}/10 · workload ${draft.values.workload}/10 · sleep ${draft.values.sleep_hours} h · activity ${draft.values.activity}/10</span>
       <div class="row">${["confirm", "edit", "cancel"].map(action => button(display(action), "chat-checkin", `data-value="${action}"`, action === "confirm" ? "" : "secondary")).join("")}</div></div>` : ""}
-      ${state.chatMode ? `<small>Latest response · ${esc(display(state.chatMode))}</small>` : ""}
+      ${latestReply?.response_mode === "hosted" ? "<small>Latest reply used hosted AI.</small>" : ""}
       <form id="chat-form" class="chat-compose"><input name="text" aria-label="Message" placeholder="Write a message" required maxlength="2000"><button class="button">Send</button></form>
       <div class="row">${button("Start a guided check-in", "chat-prompt", 'data-value="Start check-in"', "secondary")}</div>
       <small>Chat is private to your account. The assistive guide is designed for everyday well-being reflection.</small>
@@ -288,7 +298,7 @@ async function support() {
       }).join("") : empty("No external support resources are currently listed."))}
     </div>
     ${card("Your requests", referrals.length ? referrals.map(item => listItem(item.slot_start ? "Appointment request" : "University support request",
-      item.slot_start ? `Appointment time · ${stamp(item.slot_start)}` : `Requested ${stamp(item.requested_at)}`, badge(item.status))).join("") : empty("You have no support requests."))}`;
+      item.slot_start ? `${appointmentTime(item.slot_start)}${item.status === "requested" ? " · Waiting for counselor confirmation" : ""}` : `Requested ${stamp(item.requested_at)}`, badge(item.status))).join("") : empty("You have no support requests."))}`;
 }
 async function privacy() {
   const [consent, alerts, profile, parents] = await Promise.all([
@@ -298,9 +308,9 @@ async function privacy() {
   <div class="split"><section class="card stack"><h2>Sharing preferences</h2><form id="privacy-form" class="stack">
     ${check("Analyze my well-being patterns", "Pause sentiment, personal risk scoring, and summary sharing when switched off.", "allow_wellbeing_analysis", consent.allow_wellbeing_analysis)}
     ${state.appInfo?.hosted_chat || consent.allow_hosted_chat ? check("Allow hosted AI replies", "Recent chat messages may be sent to the configured AI provider to write a reply. Risk scoring uses separate local analysis.", "allow_hosted_chat", consent.allow_hosted_chat) : ""}
-    ${check("Share with a linked parent", "An existing linked parent can see a limited well-being summary.", "share_summary_with_parent", consent.share_summary_with_parent)}
-    ${check("Share with university support", state.user.is_fast_student ? "Enables sustained-pattern notices and opt-in cohort reporting." : "Available to accounts with an eligible university email domain.", "share_with_university_support", consent.share_with_university_support, !state.user.is_fast_student)}
-    ${check("Allow referral requests", "When you confirm a referral, the assigned counselor sees your name and request status.", "allow_referral_data_share", consent.allow_referral_data_share)}
+    ${check("Share with a linked parent", "Your linked parent can see a recent stress and sleep summary, your latest well-being status, and any visible sustained-pattern notices. Turn this off to hide the summary.", "share_summary_with_parent", consent.share_summary_with_parent)}
+    ${check("Share with university support", state.user.is_fast_student ? "Allows sustained-pattern notices under the support policy and includes your indicator in aggregate university reporting. Turn this off to withdraw permission for both." : "Available to accounts with an eligible university email domain.", "share_with_university_support", consent.share_with_university_support, !state.user.is_fast_student)}
+    ${check("Allow referral requests", "The assigned counselor can see your name, request status, and selected time after you send a request. Turn this off to hide your requests from the counselor.", "allow_referral_data_share", consent.allow_referral_data_share)}
     <button class="button">Save privacy choices</button>
     <small>${consent.reviewed_at ? `Last reviewed ${stamp(consent.reviewed_at)}` : "Sharing is off unless you choose to enable it."}</small>
   </form></section>
@@ -349,7 +359,7 @@ async function counselor(isInbox) {
         button({ acknowledged: "Acknowledge", closed: "Close", accepted: "Accept", declined: "Decline", completed: "Complete" }[status], actionName,
           `data-id="${esc(id(item))}" data-value="${status}"`, "secondary")).join("");
       return `<div class="line-item stack-tight"><div class="row between"><strong>${esc(item.student_name || "Student")}</strong>${badge(item.status)}</div>
-        <p>${isInbox ? esc(item.summary) : item.slot_start ? `Appointment time · ${stamp(item.slot_start)}` : `Requested ${stamp(item.requested_at)}`}</p>
+        <p>${isInbox ? esc(item.summary) : item.slot_start ? appointmentTime(item.slot_start) : `Requested ${stamp(item.requested_at)}`}</p>
         ${isInbox ? `<small>${item.consecutive_days} consecutive days · triggered ${day(item.trigger_date)}</small>` : ""}
         ${buttons ? `<div class="row">${buttons}</div>` : ""}</div>`;
     }).join("") : empty(isInbox ? "There are no visible notices." : "There are no active assigned requests."))}`;
@@ -357,13 +367,13 @@ async function counselor(isInbox) {
 async function availability() {
   const slots = await request("/referral/availability");
   return `${header("Counselor availability", "Publish the appointment times you can offer students.")}
-    ${card("Upcoming times", slots.length ? slots.map(slot => listItem(stamp(slot), "Local time", button("Remove", "remove-slot", `data-value="${esc(slot)}"`, "secondary"))).join("") : empty("There are no future slots."))}
-    ${card("Add a time", `<form id="slot-form" class="stack-tight">${field("Appointment time", "slot", "datetime-local", "required")}<button class="button">Publish time</button></form>`)}`;
+    ${card("Upcoming times", slots.length ? slots.map(slot => listItem(appointmentTime(slot), "", button("Remove", "remove-slot", `data-value="${esc(slot)}"`, "secondary"))).join("") : empty("There are no future slots."))}
+    ${card("Add a time", `<form id="slot-form" class="stack-tight">${field("Appointment time (Pakistan time)", "slot", "datetime-local", "required")}<button class="button">Publish time</button></form>`)}`;
 }
 async function cohort() {
   const data = await request("/dashboard/admin/overview");
-  return `${header("University overview", "Opt-in well-being indicators for the university cohort.")}
-    ${data.suppressed ? card("Cohort reporting", notice(data.message)) : `<div class="cards">
+  return `${header("University overview", "View opt-in cohort trends or use Accounts, Risk policy, Resources, and Audit to manage the service.")}
+    ${data.suppressed ? card("Cohort reporting", `${notice("Cohort results are hidden until at least five eligible students have opted in and have a recent indicator.")}<p class="muted">The reporting window covers the last ${shown(data.period_days)} days.</p>`) : `<div class="cards">
     ${stat("Opted-in cohort", shown(data.cohort_size), "Recent observations", "group")}
     ${stat("Reporting period", `${shown(data.period_days)} days`, "Latest per student", "chart", "green")}
     ${stat("Suppression floor", "5 students", "Privacy threshold", "lock", "amber")}
@@ -491,7 +501,6 @@ async function disableReminders() {
 async function sendChat(text) {
   const response = await request("/chat/message", { method: "POST", body: { text } });
   state.chatSession = response.session_id;
-  state.chatMode = response.response_mode;
   if (state.page === "chat") await render();
 }
 async function runMutation(buttonElement, run, message) {
@@ -511,7 +520,6 @@ root.addEventListener("input", event => {
 root.addEventListener("change", event => {
   if (event.target.id === "chat-history") {
     state.chatSession = event.target.value;
-    state.chatMode = "";
     render();
   }
 });
@@ -575,7 +583,7 @@ root.addEventListener("click", event => {
     dialog.className = "card";
     dialog.innerHTML = `<form id="referral-form" class="stack">
       <h2>Request support from ${esc(name)}</h2><p>The assigned counselor will see your name and request status.</p>
-      ${slots.length ? `<label class="field">Appointment time<select name="slot_start" required><option value="">Select a time</option>${slots.map(slot => `<option value="${utcDate(slot).toISOString()}">${stamp(slot)}</option>`).join("")}</select></label>` : ""}
+      ${slots.length ? `<label class="field">Appointment time<select name="slot_start" required><option value="">Select a time</option>${slots.map(slot => `<option value="${utcDate(slot).toISOString()}">${appointmentTime(slot)}</option>`).join("")}</select></label><small>Your appointment is confirmed once the counselor accepts your request.</small>` : ""}
       ${check("I want to send this request", "Enable referral sharing in Privacy before submitting.", "confirmed", false).replace('name="confirmed"', 'name="confirmed" required')}
       <input name="counselor_id" type="hidden" value="${esc(itemId)}"><div class="row end">${button("Cancel", "close-dialog", "", "secondary")}<button class="button">Send request</button></div>
     </form>`;
@@ -704,7 +712,7 @@ root.addEventListener("submit", async event => {
   if (form.id === "slot-form") return runMutation(control, async () => {
     const current = await request("/referral/availability");
     await request("/referral/availability", { method: "PUT", body: {
-      slots: [...current.map(slot => utcDate(slot).toISOString()), new Date(data.slot).toISOString()],
+      slots: [...current.map(slot => utcDate(slot).toISOString()), new Date(`${data.slot}+05:00`).toISOString()],
     }});
     await render();
   }, "Appointment time published.");

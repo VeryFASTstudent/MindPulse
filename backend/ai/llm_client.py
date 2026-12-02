@@ -2,8 +2,8 @@
 Conversational AI wrapper (Section 5 of the blueprint: "Conversational AI").
 
 This module has exactly one job: turn a conversation history into a
-supportive, non-clinical reply. Local intent handling runs first for common
-messages; the configured hosted model handles open-ended topics. It has NO
+supportive, non-clinical reply. Local intent handling runs first for short
+exchanges and safety; the configured hosted model handles substantive topics. It has NO
 knowledge of risk scores,
 baselines, or behavioral signals, and nothing it returns is ever written
 to risk_scores directly -- that separation is intentional and is what
@@ -62,6 +62,10 @@ methods, and point to in-app counselor support and emergency services.
 STYLE:
 Warm plain language, under about 120 words, at most ONE question, never lecture,
 and never open with a disclaimer.
+Answer the student's question before asking another. Use previous turns to
+resolve references such as "them" or "unse". Match the student's English,
+Roman Urdu, or mixed phrasing. For a difficult conversation, offer a short
+sentence they could actually say.
 
 OUTPUT FORMAT:
 Respond only as JSON: {{"in_scope": true|false, "reply": "..."}}.
@@ -139,8 +143,11 @@ URDU_LOW_MOOD_PATTERN = re.compile(
     r"\b(?:udaas|udas|akela|akeli|theek nahi|thik nahi|dil nahi kar)\b"
 )
 URDU_MARKER = re.compile(
-    r"\b(?:main|mein|mera|meri|mujhe|aaj|hai|hain|hoon|hun|raha|rahi|nahi|bohat|bahut)\b"
+    r"\b(?:mein|mera|meri|mujhe|aaj|hai|hain|hoon|hun|raha|rahi|nahi|bohat|bahut|"
+    r"unse|unko|kaise|kese|karun|karoon|baat|walon|parhai|neend|thak)\b"
 )
+FAMILY_PATTERN = re.compile(r"\b(?:parents?|family|ghar wal(?:on|ay|e)|ammi|abbu|walidain)\b", re.I)
+TALK_PATTERN = re.compile(r"\b(?:talk|tell|say|bring .* up|start .* conversation|baat|bata\w*|shuru)\b", re.I)
 ADVICE_FOLLOW_UP_PATTERN = re.compile(
     r"^(?:what (?:can|should) i do|how (?:can|do) i (?:start|cope|handle (?:it|this))|"
     r"(?:ab )?(?:kya|kia) kar(?:un|oon|u))$"
@@ -170,16 +177,40 @@ def generate_guided_reply(conversation_history: list[dict]) -> str:
     if not student_messages:
         return FALLBACK_REPLY
     latest = student_messages[-1]
+    roman_urdu = bool(URDU_MARKER.search(latest.casefold()))
+    previous = student_messages[-2] if len(student_messages) > 1 else ""
+    follow_up = ADVICE_FOLLOW_UP_PATTERN.fullmatch(latest.casefold().strip(" .,!?"))
+    family_context = FAMILY_PATTERN.search(latest) or (
+        (follow_up or TALK_PATTERN.search(latest)) and FAMILY_PATTERN.search(previous)
+    )
+    if family_context and (follow_up or TALK_PATTERN.search(latest)) and not CRISIS_PATTERN.search(latest):
+        if roman_urdu:
+            return (
+                "Jab ghar mein thora sukoon ho, aap keh sakte hain: "
+                "‘Mujhe aap se ek baat share karni hai. Kya aap pehle meri baat sun sakte hain?’ "
+                "Phir ek baat batayein jo aap chahte hain ke woh samjhein."
+            )
+        return (
+            "Try starting at a quiet moment: ‘Can I tell you something that's been on my mind? "
+            "I'd really appreciate it if you could listen first.’ Then share one thing "
+            "you want them to understand."
+        )
     reply = generate_intent_reply(latest)
     if reply:
         return reply
-    if ADVICE_FOLLOW_UP_PATTERN.fullmatch(latest.casefold().strip(" .,!?")):
+    if follow_up:
         for previous in reversed(student_messages[:-1]):
             if SLEEP_PATTERN.search(previous) or URDU_SLEEP_PATTERN.search(previous):
+                if roman_urdu:
+                    return "Aaj raat sone se pehle thori der screen se break lein aur kal uthne ka waqt tay kar lein."
                 return "Try a short wind-down tonight. Put your phone aside, dim the lights, and choose a consistent time to get up tomorrow."
             if STRESS_PATTERN.search(previous) or URDU_STRESS_PATTERN.search(previous):
+                if roman_urdu:
+                    return "Sab se qareeb deadline wala kaam likhein. Us ka ek chhota hissa chun kar 10 minute ke liye shuru karein."
                 return "Write down the task with the nearest deadline, split off one small piece, and give it ten minutes. You can decide what comes next after that."
         return "Pick one small thing you can do in the next ten minutes. What are you trying to make easier right now?"
+    if roman_urdu:
+        return "Aap ki baat samajhna chahta hoon. Is mein sab se mushkil hissa kya lag raha hai?"
     if "?" in latest:
         return "I can help you think through student life and well-being. Could you give me a little more detail about what you want help with?"
     return "Thanks for sharing that. I want to understand it better: what part of this has been affecting you the most?"
@@ -201,7 +232,7 @@ def _create_hosted_client() -> tuple[AsyncOpenAI | None, str]:
     return None, settings.openai_chat_model
 
 
-def generate_intent_reply(text: str) -> str | None:
+def generate_intent_reply(text: str, *, include_topics: bool = True) -> str | None:
     """Handle common chat intents locally before calling a hosted LLM."""
     normalized_text = normalize_text(text)
     if not normalized_text:
@@ -227,6 +258,10 @@ def generate_intent_reply(text: str) -> str | None:
         )
     if URDU_MOOD_PATTERN.fullmatch(phrase):
         return "Yeh sun kar acha laga! Aaj ke din ki sab se achi baat kya thi?"
+    if POSITIVE_CHECKIN_PATTERN.fullmatch(phrase):
+        return "I'm glad to hear that. What's been going well today?"
+    if not include_topics:
+        return None
     if URDU_MARKER.search(phrase):
         if URDU_LOW_MOOD_PATTERN.search(phrase):
             return "Mujhe afsos hai ke aaj mushkil lag raha hai. Aaj sab se zyada kis baat ne aap ko pareshan kiya?"
@@ -234,8 +269,6 @@ def generate_intent_reply(text: str) -> str | None:
             return "Neend kam ho to din mushkil lag sakta hai. Sone se pehle phone thori der ke liye side par rakh kar dekhein. Neend mein sab se badi rukawat kya hai?"
         if URDU_STRESS_PATTERN.search(phrase):
             return "Tension hona samajh aata hai. Sab se zaroori kaam ka ek chhota hissa chun kar us par 10 minute lagayein. Kis kaam se shuru karna asaan hoga?"
-    if POSITIVE_CHECKIN_PATTERN.fullmatch(phrase):
-        return "I'm glad to hear that. What's been going well today?"
     if POSITIVE_NEWS_PATTERN.search(phrase):
         return "That sounds worth celebrating! What was the best part for you?"
     if SLEEP_PATTERN.search(normalized_text) and "?" in normalized_text:
@@ -279,7 +312,7 @@ async def generate_chat_reply(
         ),
         "",
     )
-    intent_reply = generate_intent_reply(latest_student_message)
+    intent_reply = generate_intent_reply(latest_student_message, include_topics=False)
     if intent_reply is not None:
         response_mode = "safety" if CRISIS_PATTERN.search(latest_student_message) else "intent"
         return intent_reply, response_mode

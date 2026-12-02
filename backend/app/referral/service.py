@@ -135,6 +135,13 @@ async def create_referral_request(
             detail="Enable referral data sharing in Privacy settings before sending a request"
         )
 
+    if slot_start and await db.appointments.find_one({
+        "counselor_id": counselor["user_id"],
+        "slot_start": slot_start,
+        "status": {"$in": ["accepted", "completed"]},
+    }, {"_id": 1}):
+        raise ValidationFailedError(detail="This time is already booked. Reopen Support to choose another time.")
+
     now = datetime.now(timezone.utc)
     request = {
         "student_id": student["_id"],

@@ -65,6 +65,14 @@ class GuidedReplyTests(unittest.TestCase):
         ]
         self.assertIn("nearest deadline", llm_client.generate_guided_reply(history))
 
+    def test_roman_urdu_follow_up_uses_the_family_context(self):
+        history = [
+            {"role": "user", "content": "Ghar walon ko exams ki tension kaise bataun?"},
+            {"role": "assistant", "content": "Aap unse kisi pursukoon waqt par baat kar sakte hain."},
+            {"role": "user", "content": "Unse baat kaise shuru karun?"},
+        ]
+        self.assertIn("Mujhe aap se ek baat share karni hai", llm_client.generate_guided_reply(history))
+
 
 class GuidedCheckinRoutingTests(unittest.IsolatedAsyncioTestCase):
     async def test_chat_can_continue_without_a_number_becoming_a_checkin_answer(self):
@@ -189,6 +197,21 @@ class HostedReplyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(mode, "hosted")
         self.assertEqual(reply, "Let's think through what to say.")
         self.assertEqual(create.await_args.kwargs["model"], "gemini-test")
+
+    async def test_hosted_reply_receives_substantive_roman_urdu_conversation(self):
+        history = [
+            {"role": "user", "content": "Mujhe exams ki tension hai."},
+            {"role": "assistant", "content": "Kis baat ki tension hai?"},
+            {"role": "user", "content": "Exam ki tension ke baare mein ghar walon ko kaise bataun?"},
+        ]
+        create = AsyncMock(return_value=SimpleNamespace(choices=[
+            SimpleNamespace(message=SimpleNamespace(content='{"in_scope": true, "reply": "Jab ghar mein sukoon ho, tab baat shuru karein."}'))
+        ]))
+        client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+        with patch.object(llm_client, "_client", client):
+            _, mode = await llm_client.generate_chat_reply(history)
+        self.assertEqual(mode, "hosted")
+        self.assertEqual(create.await_args.kwargs["messages"][1:], history)
 
 
 if __name__ == "__main__":

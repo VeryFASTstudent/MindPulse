@@ -1,4 +1,5 @@
 import unittest
+from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock
 
 from bson import ObjectId
@@ -76,6 +77,24 @@ class ReferralWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(saved["student_consent_confirmed"])
         self.assertNotIn("message", saved)
         self.assertNotIn("risk_score", saved)
+
+    async def test_request_rejects_a_slot_that_was_already_booked(self):
+        db = _Database()
+        slot = datetime.now(timezone.utc) + timedelta(days=1)
+        counselor_id = ObjectId()
+        db.counselors.find_one.return_value = {
+            "user_id": ObjectId(),
+            "slots": [slot.replace(tzinfo=None)],
+        }
+        db.consents.find_one.return_value = {"allow_referral_data_share": True}
+        db.appointments.find_one.return_value = {"_id": ObjectId()}
+
+        with self.assertRaisesRegex(ValidationFailedError, "already booked"):
+            await create_referral_request(
+                db, {"_id": ObjectId()}, counselor_id, student_confirmed=True, slot_start=slot,
+            )
+
+        db.appointments.insert_one.assert_not_awaited()
 
     async def test_counselor_cannot_update_after_consent_is_withdrawn(self):
         student_id = ObjectId()

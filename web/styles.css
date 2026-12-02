@@ -174,7 +174,7 @@ progress { appearance: none; width: 100%; height: 8px; border: 0; border-radius:
 progress::-webkit-progress-bar { background: #ebeaf7; }
 progress::-webkit-progress-value { background: var(--purple); border-radius: 999px; }
 progress::-moz-progress-bar { background: var(--purple); border-radius: 999px; }
-dialog { width: min(480px, calc(100vw - 2rem)); color: inherit; }
+dialog { width: min(480px, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); overflow-y: auto; color: inherit; }
 dialog::backdrop { background: #1c193999; }
 .full-height { min-height: 100dvh; }
 .full-height .brand { display: inline-flex; }

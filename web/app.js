@@ -262,6 +262,7 @@ async function chat() {
         ${messages.length ? messages.map(message => `<div class="message ${message.sender === "student" ? "student" : ""}"><small>${message.sender === "student" ? "" : "MindPulse"}</small>${message.sender === "student" ? "" : "<br>"}${esc(message.text)}</div>`).join("")
         : '<p class="message">How has university life been for you today?</p>'}
       </div>
+      ${draft?.status === "collecting" ? '<p class="notice">A check-in is in progress. Reply with a number to continue, or type “cancel check-in” to clear the draft. You can still chat in the meantime.</p>' : ""}
       ${draft?.status === "awaiting_confirmation" ? `<div class="notice stack-tight"><strong>Review your daily check-in</strong>
       <span>Stress ${draft.values.stress}/10 · workload ${draft.values.workload}/10 · sleep ${draft.values.sleep_hours} h · activity ${draft.values.activity}/10</span>
       <div class="row">${["confirm", "edit", "cancel"].map(action => button(display(action), "chat-checkin", `data-value="${action}"`, action === "confirm" ? "" : "secondary")).join("")}</div></div>` : ""}

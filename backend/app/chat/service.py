@@ -45,7 +45,11 @@ CHECKIN_PROMPTS = {
 
 
 def _checkin_number(text: str) -> float | None:
-    match = re.search(r"(?<!\d)(-?\d+(?:\.\d+)?)(?!\d)", normalize_text(text))
+    match = re.fullmatch(
+        r"(-?\d+(?:\.\d+)?)(?:\s*(?:/\s*10|hours?|hrs?|h))?[.!]?",
+        normalize_text(text),
+        flags=re.IGNORECASE,
+    )
     return float(match.group(1)) if match else None
 
 
@@ -67,7 +71,7 @@ async def _handle_checkin_message(db: AsyncIOMotorDatabase, session: dict, stude
     normalized = normalize_text(text).lower()
     draft = session.get("checkin_draft") or {}
     status = draft.get("status")
-    if normalized in {"skip", "cancel", "stop", "no"} and status in {"collecting", "awaiting_confirmation"}:
+    if normalized in {"skip", "cancel", "cancel check-in", "stop", "no"} and status in {"collecting", "awaiting_confirmation"}:
         await db.chat_sessions.update_one(
             {"_id": session["_id"]}, {"$set": {"checkin_draft.status": "cancelled"}}
         )
@@ -82,6 +86,8 @@ async def _handle_checkin_message(db: AsyncIOMotorDatabase, session: dict, stude
         return None
     field = draft["field"]
     value = _checkin_number(text)
+    if value is None:
+        return None
     if not _validate_checkin_value(field, value):
         return f"That value is outside the allowed range. {_checkin_prompt(draft)}"
     draft["values"][field] = int(value) if value.is_integer() else value

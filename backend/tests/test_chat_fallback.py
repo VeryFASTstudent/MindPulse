@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from ai import llm_client
+from app.chat.service import _handle_checkin_message
 
 
 class GuidedReplyTests(unittest.TestCase):
@@ -42,6 +43,42 @@ class GuidedReplyTests(unittest.TestCase):
         )
 
         self.assertIn("What has felt hardest today", reply)
+
+    def test_short_messages_get_distinct_english_and_roman_urdu_replies(self):
+        cases = {
+            "good": "glad to hear that",
+            "kese ho?": "Main theek hoon",
+            "how are you?": "thanks for asking",
+            "main theek hun": "Yeh sun kar acha laga",
+            "mujhe neend nahi aa rahi": "Neend kam ho",
+            "mujhe exam ki tension hai": "10 minute",
+        }
+        for message, expected in cases.items():
+            with self.subTest(message=message):
+                self.assertIn(expected, llm_client.generate_intent_reply(message))
+
+    def test_general_follow_up_can_use_prior_wellbeing_topic(self):
+        history = [
+            {"role": "user", "content": "I am stressed about exams."},
+            {"role": "assistant", "content": "What is most difficult about them?"},
+            {"role": "user", "content": "What should I do?"},
+        ]
+        self.assertIn("nearest deadline", llm_client.generate_guided_reply(history))
+
+
+class GuidedCheckinRoutingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_chat_can_continue_without_a_number_becoming_a_checkin_answer(self):
+        collection = SimpleNamespace(update_one=AsyncMock())
+        db = SimpleNamespace(chat_sessions=collection)
+        session = {"_id": "session", "checkin_draft": {"status": "collecting", "field": "stress", "values": {}}}
+
+        for message in ("kese ho?", "My exam is in 3 days."):
+            self.assertIsNone(await _handle_checkin_message(db, session, "student", message))
+        collection.update_one.assert_not_awaited()
+
+        reply = await _handle_checkin_message(db, session, "student", "6/10")
+        self.assertIn("workload", reply)
+        self.assertEqual(session["checkin_draft"]["values"]["stress"], 6)
 
 
 class HostedReplyTests(unittest.IsolatedAsyncioTestCase):

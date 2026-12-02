@@ -27,6 +27,7 @@ from app.chat.guardrails import (
     OUT_OF_SCOPE_REPLY,
     SAFE_FALLBACK_REPLY,
     crisis_reply,
+    normalize_text,
     validate_model_output,
 )
 from app.core.config import settings
@@ -109,6 +110,41 @@ GREETING_PATTERN = re.compile(
     r"(?:\s+there)?[\s!.,?]*)+$",
     re.IGNORECASE,
 )
+HOW_ARE_YOU_PATTERN = re.compile(
+    r"^(?:how are (?:you|u)(?: doing)?|how(?:'s| is) it going|"
+    r"how(?:'s| is) your day|how do you feel|what(?:'s| is) up|sup)$"
+)
+URDU_GREETING_PATTERN = re.compile(
+    r"^(?:k[ae]is[ae] (?:h[oa](?:in|n)?)|kes[ae] (?:h[oa](?:in|n)?)|"
+    r"(?:kya|kia) haal(?: h[ae]i[n]?)?|(?:ass?alam|salam)(?:[ -]?(?:u[ -]?)?alaikum)?)$"
+)
+URDU_MOOD_PATTERN = re.compile(
+    r"^(?:(?:main|mein|mai|me) )?(?:bilkul )?(?:theek|thik|acha|achha|achi|achhi|"
+    r"mast|fit)(?: (?:h[ou]+n?|hai|tha|thi))?$"
+)
+POSITIVE_CHECKIN_PATTERN = re.compile(
+    r"^(?:(?:i am|i'm|i feel|doing|feeling|pretty|very) )?"
+    r"(?:good|great|fine|okay|ok|alright|well|happy|amazing|better)"
+    r"(?: (?:today|now|thanks|thank you))*$"
+)
+POSITIVE_NEWS_PATTERN = re.compile(
+    r"\b(?:feeling (?:so |really )?(?:happy|proud|excited)|had (?:a )?(?:good|great|wonderful) day|"
+    r"(?:got|scored) full marks|passed my (?:test|exam|quiz)|good news)\b"
+)
+URDU_STRESS_PATTERN = re.compile(
+    r"\b(?:tension|pareshan|pareshaan|pressure|parhai|padhai|imtihan|exam|deadline)\b"
+)
+URDU_SLEEP_PATTERN = re.compile(r"\b(?:neend|nind|so nahi|thak gaya|thak gayi)\b")
+URDU_LOW_MOOD_PATTERN = re.compile(
+    r"\b(?:udaas|udas|akela|akeli|theek nahi|thik nahi|dil nahi kar)\b"
+)
+URDU_MARKER = re.compile(
+    r"\b(?:main|mein|mera|meri|mujhe|aaj|hai|hain|hoon|hun|raha|rahi|nahi|bohat|bahut)\b"
+)
+ADVICE_FOLLOW_UP_PATTERN = re.compile(
+    r"^(?:what (?:can|should) i do|how (?:can|do) i (?:start|cope|handle (?:it|this))|"
+    r"(?:ab )?(?:kya|kia) kar(?:un|oon|u))$"
+)
 STRESS_PATTERN = re.compile(
     r"\b(stress(?:ed)?|overwhelm(?:ed|ing)?|pressure|deadline|exam|"
     r"assignment|workload|too much)\b",
@@ -126,21 +162,27 @@ LOW_MOOD_PATTERN = re.compile(
 
 def generate_guided_reply(conversation_history: list[dict]) -> str:
     """Return a local, rule-based supportive prompt when hosted AI is unavailable."""
-    latest_student_message = next(
-        (
-            item["content"].strip()
-            for item in reversed(conversation_history)
-            if item.get("role") == "user" and item.get("content", "").strip()
-        ),
-        "",
-    )
-
-    if not latest_student_message:
+    student_messages = [
+        normalize_text(item["content"])
+        for item in conversation_history
+        if item.get("role") == "user" and item.get("content", "").strip()
+    ]
+    if not student_messages:
         return FALLBACK_REPLY
-    return generate_intent_reply(latest_student_message) or (
-        "Thanks for sharing that. I want to understand it better: what part "
-        "of this has been affecting you the most?"
-    )
+    latest = student_messages[-1]
+    reply = generate_intent_reply(latest)
+    if reply:
+        return reply
+    if ADVICE_FOLLOW_UP_PATTERN.fullmatch(latest.casefold().strip(" .,!?")):
+        for previous in reversed(student_messages[:-1]):
+            if SLEEP_PATTERN.search(previous) or URDU_SLEEP_PATTERN.search(previous):
+                return "Try a short wind-down tonight. Put your phone aside, dim the lights, and choose a consistent time to get up tomorrow."
+            if STRESS_PATTERN.search(previous) or URDU_STRESS_PATTERN.search(previous):
+                return "Write down the task with the nearest deadline, split off one small piece, and give it ten minutes. You can decide what comes next after that."
+        return "Pick one small thing you can do in the next ten minutes. What are you trying to make easier right now?"
+    if "?" in latest:
+        return "I can help you think through student life and well-being. Could you give me a little more detail about what you want help with?"
+    return "Thanks for sharing that. I want to understand it better: what part of this has been affecting you the most?"
 
 
 def _create_hosted_client() -> tuple[AsyncOpenAI | None, str]:
@@ -161,11 +203,16 @@ def _create_hosted_client() -> tuple[AsyncOpenAI | None, str]:
 
 def generate_intent_reply(text: str) -> str | None:
     """Handle common chat intents locally before calling a hosted LLM."""
-    normalized_text = text.strip()
+    normalized_text = normalize_text(text)
     if not normalized_text:
         return None
+    phrase = normalized_text.casefold().replace("’", "'").strip(" .,!?")
     if CRISIS_PATTERN.search(normalized_text):
         return crisis_reply()
+    if URDU_GREETING_PATTERN.fullmatch(phrase):
+        return "Main theek hoon, shukriya! Aap ka din kaisa ja raha hai?"
+    if HOW_ARE_YOU_PATTERN.fullmatch(phrase):
+        return "I'm doing well, thanks for asking! How's your day going?"
     if GREETING_PATTERN.fullmatch(normalized_text):
         return (
             "Hi! I'm here to talk with you. How are you feeling today? You can "
@@ -178,11 +225,26 @@ def generate_intent_reply(text: str) -> str | None:
             "I can listen and help you reflect on stress, studies, sleep, "
             "motivation, or how your day is going. What would you like to start with?"
         )
+    if URDU_MOOD_PATTERN.fullmatch(phrase):
+        return "Yeh sun kar acha laga! Aaj ke din ki sab se achi baat kya thi?"
+    if URDU_MARKER.search(phrase):
+        if URDU_LOW_MOOD_PATTERN.search(phrase):
+            return "Mujhe afsos hai ke aaj mushkil lag raha hai. Aaj sab se zyada kis baat ne aap ko pareshan kiya?"
+        if URDU_SLEEP_PATTERN.search(phrase):
+            return "Neend kam ho to din mushkil lag sakta hai. Sone se pehle phone thori der ke liye side par rakh kar dekhein. Neend mein sab se badi rukawat kya hai?"
+        if URDU_STRESS_PATTERN.search(phrase):
+            return "Tension hona samajh aata hai. Sab se zaroori kaam ka ek chhota hissa chun kar us par 10 minute lagayein. Kis kaam se shuru karna asaan hoga?"
+    if POSITIVE_CHECKIN_PATTERN.fullmatch(phrase):
+        return "I'm glad to hear that. What's been going well today?"
+    if POSITIVE_NEWS_PATTERN.search(phrase):
+        return "That sounds worth celebrating! What was the best part for you?"
+    if SLEEP_PATTERN.search(normalized_text) and "?" in normalized_text:
+        return "Try keeping a consistent wake-up time and giving yourself a short, screen-free wind-down before bed. What usually makes it hard to switch off?"
     if STRESS_PATTERN.search(normalized_text):
         return (
             "It sounds like the pressure has been building up. We can make it "
-            "smaller: what is one task that needs attention first, and what is "
-            "a realistic 10-minute first step?"
+            "smaller by picking one task and giving it a realistic 10-minute "
+            "first step. Which task needs your attention first?"
         )
     if SLEEP_PATTERN.search(normalized_text):
         return (

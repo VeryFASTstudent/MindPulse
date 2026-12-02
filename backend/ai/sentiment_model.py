@@ -50,6 +50,22 @@ EMOTION_VALENCE = {
 MAX_CHARS = 1500
 
 
+@lru_cache(maxsize=1)
+def _get_vader():
+    from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
+
+    return SentimentIntensityAnalyzer()
+
+
+def _run_vader(text: str) -> dict:
+    scores = _get_vader().polarity_scores(text[:MAX_CHARS])
+    return {
+        "sentiment_score": scores["compound"],
+        "dominant_emotion": None,
+        "confidence": None,
+    }
+
+
 def score_from_predictions(predictions: list[dict]) -> dict:
     """
     Pure function (no model needed, easy to unit test).
@@ -99,7 +115,8 @@ async def analyze_sentiment(text: str) -> dict:
     Runs inference in a worker thread so the (synchronous, CPU-bound)
     model call never blocks the FastAPI event loop.
     """
-    return await asyncio.to_thread(_run_inference_sync, text)
+    analyze = _run_vader if settings.sentiment_backend == "vader" else _run_inference_sync
+    return await asyncio.to_thread(analyze, text)
 
 
 async def warm_up() -> None:
@@ -111,7 +128,10 @@ async def warm_up() -> None:
     if not settings.sentiment_enabled:
         return
     try:
-        await asyncio.to_thread(_get_pipeline)
-        logger.info("Sentiment model loaded: %s", settings.sentiment_model_name)
+        if settings.sentiment_backend == "vader":
+            await asyncio.to_thread(_get_vader)
+        else:
+            await asyncio.to_thread(_get_pipeline)
+        logger.info("Sentiment backend ready: %s", settings.sentiment_backend)
     except Exception:
         logger.exception("Sentiment model could not be loaded; sentiment will be skipped")

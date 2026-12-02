@@ -45,6 +45,13 @@ async def get_risk_status(
     student_id: ObjectId,
     as_of: date | None = None,
 ) -> dict[str, Any]:
+    consent = await db.consents.find_one({"student_id": student_id}, {"allow_wellbeing_analysis": 1})
+    if consent and consent.get("allow_wellbeing_analysis") is False:
+        return {
+            "status": "analysis_paused",
+            "risk_level": "INSUFFICIENT_DATA",
+            "message": "Well-being analysis is paused. You can manage it in Privacy.",
+        }
     configuration = await get_risk_configuration(db)
     min_consecutive_days = int(configuration["min_consecutive_days"])
     today = as_of or _today_utc()

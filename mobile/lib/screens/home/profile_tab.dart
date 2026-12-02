@@ -114,6 +114,30 @@ class _ProfileTabState extends State<ProfileTab> {
                   )
                 else if (_consent != null) ...[
                   SwitchListTile(
+                    title: const Text('Analyze my well-being patterns'),
+                    subtitle: const Text(
+                      'Pause sentiment, risk scoring, and related sharing.',
+                    ),
+                    value: _consent!.allowWellbeingAnalysis,
+                    onChanged: _isSavingConsent
+                        ? null
+                        : (value) => _saveConsent(
+                              _consent!.copyWith(allowWellbeingAnalysis: value),
+                            ),
+                  ),
+                  SwitchListTile(
+                    title: const Text('Allow hosted AI replies'),
+                    subtitle: const Text(
+                      'Allows the configured AI provider to process recent chat messages.',
+                    ),
+                    value: _consent!.allowHostedChat,
+                    onChanged: _isSavingConsent
+                        ? null
+                        : (value) => _saveConsent(
+                              _consent!.copyWith(allowHostedChat: value),
+                            ),
+                  ),
+                  SwitchListTile(
                     title: const Text('Share summary with parent'),
                     subtitle: const Text(
                       'A linked parent can view summaries and may receive an in-app alert after a sustained high pattern.',

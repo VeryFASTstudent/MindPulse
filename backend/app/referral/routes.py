@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from bson import ObjectId
 from fastapi import APIRouter, Depends
 from motor.motor_asyncio import AsyncIOMotorDatabase
@@ -7,6 +9,7 @@ from app.core.exceptions import ValidationFailedError
 from app.db.mongodb import get_database
 from app.referral.schemas import (
     CounselorOut,
+    CounselorSlots,
     ExternalSupportResourceOut,
     ReferralOut,
     ReferralRequestCreate,
@@ -14,10 +17,12 @@ from app.referral.schemas import (
 )
 from app.referral.service import (
     create_referral_request,
+    get_counselor_slots,
     list_counselor_requests,
     list_counselors,
     list_external_support_resources,
     list_student_requests,
+    set_counselor_slots,
     update_counselor_request,
 )
 
@@ -38,6 +43,16 @@ async def read_counselors(
     return await list_counselors(db)
 
 
+@router.get("/availability", response_model=list[datetime])
+async def availability(user: dict = Depends(require_role(["counselor"])), db=Depends(get_database)):
+    return await get_counselor_slots(db, user["_id"])
+
+
+@router.put("/availability", response_model=list[datetime])
+async def update_availability(data: CounselorSlots, user: dict = Depends(require_role(["counselor"])), db=Depends(get_database)):
+    return await set_counselor_slots(db, user["_id"], data.slots)
+
+
 @router.get(
     "/external-resources",
     response_model=list[ExternalSupportResourceOut],
@@ -56,7 +71,7 @@ async def request_counselor_support(
     db: AsyncIOMotorDatabase = Depends(get_database),
 ):
     return await create_referral_request(
-        db, user, _object_id(data.counselor_id), data.student_confirmed
+        db, user, _object_id(data.counselor_id), data.student_confirmed, data.slot_start
     )
 
 

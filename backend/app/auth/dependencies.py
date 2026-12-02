@@ -47,6 +47,8 @@ async def get_current_user(
     user = await db.users.find_one({"_id": ObjectId(payload["sub"])})
     if user is None or not user.get("is_active", True):
         raise UnauthorizedError(detail="User not found or inactive")
+    if payload.get("auth_version", 0) != user.get("auth_version", 0):
+        raise UnauthorizedError(detail="Account credentials changed. Sign in again.")
 
     return user
 

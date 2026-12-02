@@ -20,6 +20,13 @@ from motor.motor_asyncio import AsyncIOMotorDatabase
 async def create_indexes(db: AsyncIOMotorDatabase) -> None:
     await db.users.create_index("email", unique=True)
     await db.consents.create_index("student_id", unique=True)
+    await db.parent_invites.create_index([("student_id", 1), ("parent_email", 1)], unique=True)
+    await db.parent_invites.create_index("expires_at", expireAfterSeconds=0)
+    await db.parent_invites.create_index("digest", unique=True)
+    await db.privacy_deletions.create_index("digest", unique=True)
+    await db.privacy_deletions.create_index([("status", 1), ("process_after", 1)])
+    await db.push_subscriptions.create_index("endpoint", unique=True)
+    await db.push_subscriptions.create_index("student_id")
     await db.alert_deliveries.create_index([("student_id", 1), ("created_at", -1)])
 
     await db.behavioral_signals.create_index([("student_id", 1), ("date", -1)])
@@ -31,6 +38,11 @@ async def create_indexes(db: AsyncIOMotorDatabase) -> None:
 
     await db.appointments.create_index([("student_id", 1), ("status", 1)])
     await db.appointments.create_index([("counselor_id", 1), ("status", 1)])
+    await db.appointments.create_index(
+        [("counselor_id", 1), ("slot_start", 1)],
+        unique=True,
+        partialFilterExpression={"slot_start": {"$type": "date"}, "status": {"$in": ["accepted", "completed"]}},
+    )
     await db.counselors.create_index("user_id", unique=True)
     await db.external_support_resources.create_index(
         [("is_active", 1), ("name", 1)]

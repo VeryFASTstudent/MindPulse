@@ -13,6 +13,8 @@ class ConsentUpdate(BaseModel):
     parent_phone: str | None = None
     parent_name: str | None = None
     reviewed_at: datetime | None = None
+    allow_wellbeing_analysis: bool | None = None
+    allow_hosted_chat: bool | None = None
 
     @field_validator("parent_phone")
     @classmethod
@@ -30,3 +32,5 @@ class ConsentUpdate(BaseModel):
 class ConsentOut(ConsentUpdate):
     student_id: PyObjectId
     updated_at: datetime
+    allow_wellbeing_analysis: bool = True
+    allow_hosted_chat: bool = False

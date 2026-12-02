@@ -22,6 +22,7 @@ class AuthService {
     String? universityId,
     String? program,
     int? semester,
+    bool allowWellbeingAnalysis = false,
   }) async {
     final response = await http.post(
       Uri.parse(ApiConstants.register),
@@ -34,6 +35,7 @@ class AuthService {
         if (universityId != null) 'university_id': universityId,
         if (program != null) 'program': program,
         if (semester != null) 'semester': semester,
+        'allow_wellbeing_analysis': allowWellbeingAnalysis,
       }),
     );
 

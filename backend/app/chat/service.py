@@ -45,7 +45,7 @@ CHECKIN_PROMPTS = {
 
 
 def _checkin_number(text: str) -> float | None:
-    match = re.search(r"(?<!\d)(\d+(?:\.\d+)?)(?!\d)", normalize_text(text))
+    match = re.search(r"(?<!\d)(-?\d+(?:\.\d+)?)(?!\d)", normalize_text(text))
     return float(match.group(1)) if match else None
 
 
@@ -65,13 +65,14 @@ def _checkin_prompt(state: dict) -> str:
 
 async def _handle_checkin_message(db: AsyncIOMotorDatabase, session: dict, student_id: ObjectId, text: str) -> str | None:
     normalized = normalize_text(text).lower()
-    if normalized in {"skip", "cancel", "stop", "no"}:
+    draft = session.get("checkin_draft") or {}
+    status = draft.get("status")
+    if normalized in {"skip", "cancel", "stop", "no"} and status in {"collecting", "awaiting_confirmation"}:
         await db.chat_sessions.update_one(
             {"_id": session["_id"]}, {"$set": {"checkin_draft.status": "cancelled"}}
         )
         return "Your check-in draft was cancelled. You can start another one anytime."
-    draft = session.get("checkin_draft")
-    if not draft:
+    if status not in {"collecting", "awaiting_confirmation"}:
         if normalized in {"check in", "daily check-in", "start check-in", "checkin"}:
             draft = {"field": CHECKIN_FIELDS[0], "status": "collecting", "values": {}}
             await db.chat_sessions.update_one({"_id": session["_id"]}, {"$set": {"checkin_draft": draft}})
@@ -180,7 +181,10 @@ async def handle_student_message(
         for m in history_docs
     ]
 
-    reply_text, response_mode = await generate_chat_reply(conversation)
+    consent = await db.consents.find_one({"student_id": student_id}, {"allow_hosted_chat": 1})
+    reply_text, response_mode = await generate_chat_reply(
+        conversation, allow_hosted=bool(consent and consent.get("allow_hosted_chat")),
+    )
     assistant_message = await save_message(
         db,
         session["_id"],

@@ -28,28 +28,29 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     return pwd_context.verify(plain_password, hashed_password)
 
 
-def _create_token(user_id: str, role: str, token_type: str, expires_delta: timedelta) -> str:
+def _create_token(user_id: str, role: str, token_type: str, expires_delta: timedelta, auth_version: int) -> str:
     expire = datetime.now(timezone.utc) + expires_delta
     payload = {
         "sub": user_id,
         "role": role,
         "type": token_type,
         "exp": expire,
+        "auth_version": auth_version,
     }
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
 
-def create_access_token(user_id: str, role: str) -> str:
+def create_access_token(user_id: str, role: str, auth_version: int = 0) -> str:
     return _create_token(
         user_id, role, "access",
-        timedelta(minutes=settings.access_token_expire_minutes),
+        timedelta(minutes=settings.access_token_expire_minutes), auth_version,
     )
 
 
-def create_refresh_token(user_id: str, role: str) -> str:
+def create_refresh_token(user_id: str, role: str, auth_version: int = 0) -> str:
     return _create_token(
         user_id, role, "refresh",
-        timedelta(days=settings.refresh_token_expire_days),
+        timedelta(days=settings.refresh_token_expire_days), auth_version,
     )
 
 

@@ -86,7 +86,7 @@ def crisis_reply() -> str:
         f"emergency department. If you can, tell someone you trust and stay "
         f"with them. {CRISIS_RESOURCES['university_support']} "
         f"{CRISIS_RESOURCES['crisis_line']}"
-    )
+    ).strip()
 
 
 def classify_input(text: str) -> tuple[str, str | None]:
@@ -119,7 +119,7 @@ def validate_model_output(text: str, canary: str, allowed_urls: set[str] | None 
             return "unapproved_url"
     if PHONE_PATTERN.search(text) and not any(
         phone in text for phone in CRISIS_RESOURCES.values()
-        if isinstance(phone, str)
+        if isinstance(phone, str) and phone
     ):
         return "unapproved_phone"
     return None

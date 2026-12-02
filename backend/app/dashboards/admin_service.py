@@ -86,10 +86,13 @@ async def set_admin_user_active(
             "role": 1,
             "is_active": 1,
             "created_at": 1,
+            "deletion_pending": 1,
         },
     )
     if user is None:
         raise NotFoundError(detail="Account not found")
+    if is_active and user.get("deletion_pending"):
+        raise ForbiddenError(detail="This account is pending deletion")
     if user_id == admin_id and not is_active:
         raise ForbiddenError(detail="You cannot deactivate your own admin account")
     if user["role"] == "admin" and user.get("is_active", True) and not is_active:
@@ -142,6 +145,8 @@ async def list_admin_external_resources(
             "contact_email": 1,
             "website_url": 1,
             "cost_description": 1,
+            "rating": 1,
+            "rating_source": 1,
             "is_active": 1,
         },
     ).sort("name", 1)
@@ -187,6 +192,8 @@ async def set_admin_external_resource_active(
             "contact_email": 1,
             "website_url": 1,
             "cost_description": 1,
+            "rating": 1,
+            "rating_source": 1,
             "is_active": 1,
         },
     )

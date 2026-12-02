@@ -84,6 +84,12 @@ async def _update_chat_signals(db: AsyncIOMotorDatabase, message: dict, created_
 
 async def process_student_message(db: AsyncIOMotorDatabase, message: dict) -> None:
     """Background job: run once per saved student message."""
+    student_id = message["student_id"]
+    if await db.users.find_one({"_id": student_id, "is_active": True}, {"_id": 1}) is None:
+        return
+    consent = await db.consents.find_one({"student_id": student_id}, {"allow_wellbeing_analysis": 1})
+    if consent and consent.get("allow_wellbeing_analysis") is False:
+        return
     created_at = _naive(message["created_at"])
     day = _day_of(created_at)
 
@@ -103,6 +109,11 @@ async def process_student_message(db: AsyncIOMotorDatabase, message: dict) -> No
         return
 
     try:
+        if await db.users.find_one({"_id": student_id, "is_active": True}, {"_id": 1}) is None:
+            return
+        consent = await db.consents.find_one({"student_id": student_id}, {"allow_wellbeing_analysis": 1})
+        if consent and consent.get("allow_wellbeing_analysis") is False:
+            return
         await db.sentiment_results.insert_one({
             "message_id": message["_id"],
             "student_id": message["student_id"],

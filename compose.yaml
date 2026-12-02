@@ -1,0 +1,27 @@
+services:
+  database:
+    image: mongo:8.0
+    volumes:
+      - mindpulse-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "quit(db.adminCommand({ping: 1}).ok ? 0 : 1)"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  web:
+    build: .
+    ports:
+      - "127.0.0.1:3000:10000"
+    environment:
+      ENVIRONMENT: development
+      DEBUG: "false"
+      JWT_SECRET: local-compose-only-mindpulse-jwt-change-before-hosting
+      MONGO_URI: mongodb://database:27017
+      MONGO_DB_NAME: mindpulse
+    depends_on:
+      database:
+        condition: service_healthy
+
+volumes:
+  mindpulse-data:

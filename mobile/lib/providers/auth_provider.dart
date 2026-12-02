@@ -74,6 +74,7 @@ class AuthProvider extends ChangeNotifier {
     String? universityId,
     String? program,
     int? semester,
+    bool allowWellbeingAnalysis = false,
   }) async {
     isLoading = true;
     errorMessage = null;
@@ -88,6 +89,7 @@ class AuthProvider extends ChangeNotifier {
         universityId: universityId,
         program: program,
         semester: semester,
+        allowWellbeingAnalysis: allowWellbeingAnalysis,
       );
       // Registration succeeded -- log them in immediately so they land
       // straight on the dashboard instead of a second manual login step.

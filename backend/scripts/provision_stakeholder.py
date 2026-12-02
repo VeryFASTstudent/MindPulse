@@ -32,16 +32,13 @@ async def provision() -> None:
     email = _prompt_email("Email: ")
     password = getpass("Temporary password (minimum 8 characters): ")
     confirmation = getpass("Confirm password: ")
-    if len(password) < 8:
-        raise ValueError("Password must be at least 8 characters.")
+    if len(password) < 8 or len(password.encode("utf-8")) > 72:
+        raise ValueError("Use at least 8 characters and at most 72 UTF-8 bytes.")
     if password != confirmation:
         raise ValueError("Passwords do not match.")
 
-    linked_student_id = None
     counselor_profile = {}
-    if role == "parent":
-        student_email = _prompt_email("Existing student email to link: ")
-    elif role == "counselor":
+    if role == "counselor":
         counselor_profile = {
             "specialization": input("Specialization: ").strip(),
             "availability": input("Availability: ").strip(),
@@ -56,17 +53,6 @@ async def provision() -> None:
                 detail="An account with this email already exists"
             )
 
-        if role == "parent":
-            student = await db.users.find_one(
-                {"email": student_email, "role": "student", "is_active": True},
-                {"_id": 1},
-            )
-            if student is None:
-                raise ValidationFailedError(
-                    detail="No active student account matches that email"
-                )
-            linked_student_id = student["_id"]
-
         user_id = ObjectId()
         user = {
             "_id": user_id,
@@ -74,9 +60,7 @@ async def provision() -> None:
             "email": email,
             "password_hash": hash_password(password),
             "full_name": full_name,
-            "linked_student_ids": (
-                [linked_student_id] if linked_student_id is not None else []
-            ),
+            "linked_student_ids": [],
             "created_at": datetime.now(timezone.utc),
             "is_active": True,
         }
@@ -99,6 +83,8 @@ async def provision() -> None:
                 raise
 
         print(f"Created {role} account for {full_name} ({email}).")
+        if role == "parent":
+            print("The parent can accept a student invitation from the Family page.")
     finally:
         await close_mongo_connection()
 

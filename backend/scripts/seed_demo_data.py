@@ -22,7 +22,6 @@ from app.behavior.service import submit_checkin
 from app.baseline.service import build_baseline
 from app.db.indexes import create_indexes
 from app.db.mongodb import close_mongo_connection, connect_to_mongo, get_database
-from app.escalations.service import create_sustained_escalations
 from app.risk_engine.service import get_risk_status
 from app.chat.guardrails import CRISIS_PATTERN, normalize_text
 
@@ -47,18 +46,13 @@ CHECKINS: dict[str, list[dict[str, Any] | None]] = {
     "aisha@mindpulse.com": [
         {"self_rated_stress": 3, "workload": 4, "sleep_hours": 8, "activity_score": 6},
     ] * 10,
-    "bilal@mindpulse.com": [
-        {"self_rated_stress": 4, "workload": 4, "sleep_hours": 7, "activity_score": 5},
-        {"self_rated_stress": 4, "workload": 5, "sleep_hours": 7, "activity_score": 5},
-        {"self_rated_stress": 5, "workload": 6, "sleep_hours": 6.5, "activity_score": 4},
-        {"self_rated_stress": 5, "workload": 6, "sleep_hours": 6.5, "activity_score": 4},
-        {"self_rated_stress": 5, "workload": 6, "sleep_hours": 6, "activity_score": 4},
-        {"self_rated_stress": 5, "workload": 6, "sleep_hours": 6, "activity_score": 4},
-        {"self_rated_stress": 5, "workload": 6, "sleep_hours": 6, "activity_score": 4},
-        {"self_rated_stress": 10, "workload": 10, "sleep_hours": 0, "activity_score": 0},
-        {"self_rated_stress": 10, "workload": 10, "sleep_hours": 0, "activity_score": 0},
-        {"self_rated_stress": 10, "workload": 10, "sleep_hours": 0, "activity_score": 0},
-    ],
+    # Boundary case: five baseline observations, two missed check-ins, and
+    # three consecutive high observations. The existing engine decides.
+    "bilal@mindpulse.com": (
+        [{"self_rated_stress": 2, "workload": 2, "sleep_hours": 9, "activity_score": 7}] * 5
+        + [None, None]
+        + [{"self_rated_stress": 10, "workload": 10, "sleep_hours": 1, "activity_score": 1}] * 3
+    ),
     "hamza@mindpulse.com": [
         {"self_rated_stress": 4, "workload": 4, "sleep_hours": 7, "activity_score": 5},
         {"self_rated_stress": 4, "workload": 4, "sleep_hours": 7, "activity_score": 5},
@@ -93,6 +87,13 @@ def _load_chats() -> dict[str, Any]:
     return json.loads(DATA_PATH.read_text(encoding="utf-8"))["students"]
 
 
+def _fixture_sentiment(email: str, index: int, target: float) -> float:
+    """Controlled sentiment input for the sustained-high boundary scenario."""
+    if email == "bilal@mindpulse.com":
+        return 0.8 if index < 5 else target
+    return target
+
+
 def _day_start(day: date) -> datetime:
     return datetime.combine(day, time.min)
 
@@ -121,7 +122,7 @@ async def _delete_demo_data(db: Any) -> None:
     for collection in (
         "student_profiles", "consents", "baselines", "behavioral_signals",
         "sentiment_results", "risk_scores", "chat_sessions", "messages",
-        "escalation_events", "audit_logs", "counselors",
+        "escalation_events", "alert_deliveries", "appointments", "audit_logs", "counselors",
     ):
         filters = [{"synthetic": True}]
         if demo_ids:
@@ -130,6 +131,7 @@ async def _delete_demo_data(db: Any) -> None:
             elif collection in {
                 "consents", "baselines", "behavioral_signals", "sentiment_results",
                 "risk_scores", "chat_sessions", "messages", "escalation_events",
+                "alert_deliveries", "appointments",
             }:
                 filters.append({"student_id": {"$in": demo_ids}})
         await db[collection].delete_many({"$or": filters})
@@ -138,8 +140,8 @@ async def _delete_demo_data(db: Any) -> None:
 async def _seed_accounts(db: Any) -> dict[str, dict[str, Any]]:
     students: dict[str, dict[str, Any]] = {}
     for email in STUDENT_EMAILS:
-        name = email.split(".")[0].title()
-        user = _account(email, "student", name)
+        name = email.split("@", 1)[0].title()
+        user = _account(email, "student", name, is_fast_student=True)
         await db.users.insert_one(user)
         students[email] = user
         await db.student_profiles.insert_one({
@@ -156,7 +158,7 @@ async def _seed_accounts(db: Any) -> dict[str, dict[str, Any]]:
     parent = _account("parent@mindpulse.com", "parent", "Demo Parent", linked_student_ids=[bilal_id])
     counselor = _account("counselor@mindpulse.com", "counselor", "Demo Counselor")
     admin = _account("admin@mindpulse.com", "admin", "Demo Admin")
-    live = _account("live@mindpulse.com", "student", "Live Demo Student")
+    live = _account("live@mindpulse.com", "student", "Live Demo Student", is_fast_student=True)
     await db.users.insert_many([parent, counselor, admin, live])
     await db.student_profiles.insert_one({"user_id": live["_id"], "university_id": "DEMO", "program": "Live Demo", "semester": 1, "created_at": datetime.now(timezone.utc), "synthetic": True})
     await db.consents.insert_one({"student_id": live["_id"], "share_summary_with_parent": True, "share_with_university_support": True, "allow_referral_data_share": True, "updated_at": datetime.now(timezone.utc), "synthetic": True})
@@ -168,11 +170,14 @@ async def _seed_student(db: Any, email: str, user: dict[str, Any], chats: dict[s
     days = chats[email]["days"]
     targets = chats[email]["sentiments"]
     checkins = CHECKINS[email]
+    sentiment_index = 0
     for index, scripted in enumerate(days):
         day = today - timedelta(days=9 - index)
         start = _day_start(day)
         count = len(scripted) // 2
         if count:
+            target = _fixture_sentiment(email, index, targets[sentiment_index])
+            sentiment_index += 1
             session_id = ObjectId()
             await db.chat_sessions.insert_one({"_id": session_id, "student_id": user["_id"], "started_at": start, "last_message_at": start, "status": "closed", "synthetic": True})
             for message_index, text in enumerate(scripted):
@@ -180,7 +185,6 @@ async def _seed_student(db: Any, email: str, user: dict[str, Any], chats: dict[s
                 if message_index % 2 == 0:
                     if CRISIS_PATTERN.search(normalize_text(text)):
                         raise ValueError(f"Crisis phrase in demo corpus: {email} day {index + 1}")
-                    target = targets[index] if index < len(targets) else 0.0
                     await db.sentiment_results.insert_one({"message_id": message_result.inserted_id, "student_id": user["_id"], "date": start, "sentiment_score": target, "dominant_emotion": "joy" if target > 0.2 else "sadness" if target < -0.2 else "neutral", "confidence": 0.9, "synthetic": True})
         row = checkins[index]
         if row is not None:
@@ -266,7 +270,6 @@ async def seed(reset: bool) -> None:
         bilal = students["bilal@mindpulse.com"]
         bilal_result = results["bilal@mindpulse.com"]
         if bilal_result["risk_level"] == "HIGH" and bilal_result["consecutive_days_at_level"] >= 3:
-            await create_sustained_escalations(db, bilal["_id"], today - timedelta(days=bilal_result["consecutive_days_at_level"] - 3), bilal_result["consecutive_days_at_level"])
             await db.escalation_events.update_many(
                 {"student_id": bilal["_id"]}, {"$set": {"synthetic": True}}
             )

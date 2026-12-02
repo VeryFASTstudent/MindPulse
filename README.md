@@ -5,6 +5,13 @@ voluntary student check-ins, longitudinal trends, a separate sentiment model,
 explainable risk indicators, consent-aware support workflows, and
 role-restricted dashboards.
 
+## Web release
+
+The responsive website uses the same FastAPI and MongoDB backend as the
+Flutter application. Run `docker compose up --build` and open
+`http://localhost:3000`, or follow [Deployment](DEPLOYMENT.md) for a hosted
+HTTPS release. See the [panel walkthrough and requirements map](PANEL_GUIDE.md).
+
 ## What works in the application
 
 - **Student:** account registration/login, daily check-ins, well-being status,
@@ -41,7 +48,8 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 Set the MongoDB connection and a private `JWT_SECRET` in `backend\.env`.
 Chat first routes common intents (greetings, thanks, help, common well-being
 topics, and safety language) to local, deterministic replies. Open-ended
-messages are sent to the configured hosted model. For Gemini, set
+messages can be sent to the configured hosted model after the student opts in
+to hosted replies on the web Privacy page. For Gemini, set
 `CHAT_PROVIDER=gemini` and `GEMINI_API_KEY` to a key created in Google AI
 Studio. The default model is `gemini-2.5-flash`; change `GEMINI_CHAT_MODEL` to
 another model available to your account if desired. The key belongs only in
@@ -111,11 +119,12 @@ Set-Location .\backend
 python -m scripts.provision_stakeholder
 ```
 
-For a parent account, the tool requires an existing student email and links that
-student. The student must separately enable parent sharing in Profile before
-any summary appears. For a counselor account, the tool creates both the
-counselor login and the directory profile. The student must enable referral
-sharing and explicitly request support before the counselor can see a request.
+A provisioned parent account has no links initially. The student creates an
+invitation from the web Privacy page, and the parent enters that invitation
+on the Family page. The student separately enables parent sharing before
+any summary appears. A counselor account also gets a directory profile.
+The student must enable referral sharing and explicitly request support before
+the counselor can see a request.
 An admin account can view only the privacy-protected aggregate dashboard.
 
 Use synthetic accounts and data for demonstrations. Do not provision real
@@ -177,14 +186,10 @@ All demo accounts use the password `Demo@12345`:
 | Admin | `admin@mindpulse.com` | Aggregate dashboard |
 | Student | `live@mindpulse.com` | Empty account for live typing/check-in demo |
 
-The unchanged risk formula currently evaluates the supplied Bilal narrative at
-approximately `0.4713` (`MEDIUM` observed, `MONITORING` status, no alert) because
-the configured HIGH threshold is `0.65` and the recency-weighted baseline adapts
-during the decline.
-The seed prints this mismatch instead of changing the engine. To demonstrate a
-real HIGH alert, make Bilal's pre-decline baseline materially lower/higher in
-the editable persona values while preserving the engine and then rerun the
-seed; do not present the current MEDIUM result as a HIGH alert.
+The sustained test fixture reaches High on three consecutive days after an
+initial baseline and two missed check-ins. It runs through the existing risk
+engine and produces one in-app event per consented recipient. These records
+are for isolated software tests and are excluded from the hosted image.
 
 Use `--reset` to delete only records marked synthetic or belonging to these
 demo addresses before recreating the dataset. Demo chat histories are stored

@@ -32,9 +32,10 @@ async def register(data: UserRegister, db: AsyncIOMotorDatabase = Depends(get_da
 async def login(data: UserLogin, db: AsyncIOMotorDatabase = Depends(get_database)):
     user = await authenticate_user(db, data.email, data.password)
     user_id = str(user["_id"])
+    auth_version = user.get("auth_version", 0)
     return Token(
-        access_token=create_access_token(user_id, user["role"]),
-        refresh_token=create_refresh_token(user_id, user["role"]),
+        access_token=create_access_token(user_id, user["role"], auth_version),
+        refresh_token=create_refresh_token(user_id, user["role"], auth_version),
     )
 
 
@@ -51,11 +52,14 @@ async def refresh(data: RefreshRequest, db: AsyncIOMotorDatabase = Depends(get_d
     user = await db.users.find_one({"_id": ObjectId(payload["sub"])})
     if user is None or not user.get("is_active", True):
         raise UnauthorizedError(detail="User not found or inactive")
+    auth_version = user.get("auth_version", 0)
+    if payload.get("auth_version", 0) != auth_version:
+        raise UnauthorizedError(detail="Account credentials changed. Sign in again.")
 
     user_id = str(user["_id"])
     return Token(
-        access_token=create_access_token(user_id, user["role"]),
-        refresh_token=create_refresh_token(user_id, user["role"]),
+        access_token=create_access_token(user_id, user["role"], auth_version),
+        refresh_token=create_refresh_token(user_id, user["role"], auth_version),
     )
 
 

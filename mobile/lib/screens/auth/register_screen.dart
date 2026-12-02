@@ -23,6 +23,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _passwordController = TextEditingController();
   final _universityIdController = TextEditingController();
   final _programController = TextEditingController();
+  bool _acceptStorage = false;
+  bool _allowAnalysis = false;
 
   @override
   void dispose() {
@@ -36,12 +38,20 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   Future<void> _submit(AuthProvider authProvider) async {
     if (!_formKey.currentState!.validate()) return;
+    if (!_acceptStorage) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('Confirm that you agree to store your entries.')),
+      );
+      return;
+    }
 
     final success = await authProvider.register(
       email: _emailController.text.trim(),
       password: _passwordController.text,
       fullName: _fullNameController.text.trim(),
       role: 'student',
+      allowWellbeingAnalysis: _allowAnalysis,
       universityId: _universityIdController.text.trim().isEmpty
           ? null
           : _universityIdController.text.trim(),
@@ -108,6 +118,19 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 AppTextField(
                   label: 'Program (optional)',
                   controller: _programController,
+                ),
+                CheckboxListTile(
+                  title: const Text('Store my entries in this account'),
+                  value: _acceptStorage,
+                  onChanged: (value) =>
+                      setState(() => _acceptStorage = value ?? false),
+                ),
+                CheckboxListTile(
+                  title: const Text('Analyze my well-being patterns'),
+                  subtitle: const Text('You can change this in Privacy.'),
+                  value: _allowAnalysis,
+                  onChanged: (value) =>
+                      setState(() => _allowAnalysis = value ?? false),
                 ),
                 const SizedBox(height: 24),
                 PrimaryButton(

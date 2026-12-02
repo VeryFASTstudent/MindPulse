@@ -25,4 +25,7 @@ async def read_daily_sentiment(
     user: dict = Depends(require_role(["student"])),
     db: AsyncIOMotorDatabase = Depends(get_database),
 ):
+    consent = await db.consents.find_one({"student_id": user["_id"]}, {"allow_wellbeing_analysis": 1})
+    if consent and consent.get("allow_wellbeing_analysis") is False:
+        return []
     return await get_daily_sentiment(db, user["_id"], days)

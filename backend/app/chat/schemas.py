@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator
 
 from app.core.object_id import PyObjectId
+from app.behavior.schemas import CheckinOut
 
 
 class ChatMessageRequest(BaseModel):
@@ -21,6 +22,12 @@ class ChatMessageRequest(BaseModel):
 class CheckinConfirmRequest(BaseModel):
     session_id: PyObjectId
     action: Literal["confirm", "edit", "cancel"] = "confirm"
+
+
+class CheckinConfirmResponse(BaseModel):
+    status: Literal["saved", "collecting", "cancelled"]
+    message: str | None = None
+    checkin: CheckinOut | None = None
 
 
 class MessageOut(BaseModel):
@@ -50,5 +57,6 @@ class SessionOut(BaseModel):
     started_at: datetime
     last_message_at: datetime
     status: str
+    checkin_draft: dict | None = None
 
     model_config = {"populate_by_name": True}

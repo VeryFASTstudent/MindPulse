@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field
 
 
 class RiskStatusOut(BaseModel):
-    status: Literal["awaiting_checkin", "insufficient_data", "monitoring", "sustained"]
+    status: Literal["awaiting_checkin", "insufficient_data", "monitoring", "sustained", "analysis_paused"]
     risk_level: Literal["INSUFFICIENT_DATA", "MONITORING", "LOW", "MEDIUM", "HIGH"]
     observed_level: Literal["LOW", "MEDIUM", "HIGH"] | None = None
     weighted_score: float | None = None

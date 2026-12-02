@@ -1,0 +1,13 @@
+.git
+**/__pycache__
+**/*.pyc
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/.venv
+**/venv
+backend/tests
+backend/scripts/*demo*
+backend/scripts/hira_usman_rida_chats.json
+mobile

@@ -201,7 +201,9 @@ def generate_intent_reply(text: str) -> str | None:
 _client, _chat_model = _create_hosted_client()
 
 
-async def generate_chat_reply(conversation_history: list[dict]) -> tuple[str, str]:
+async def generate_chat_reply(
+    conversation_history: list[dict], *, allow_hosted: bool = True
+) -> tuple[str, str]:
     """
     conversation_history: list of {"role": "user"|"assistant", "content": str},
     oldest first. Building this list is the caller's job (app/chat/service.py)
@@ -220,7 +222,7 @@ async def generate_chat_reply(conversation_history: list[dict]) -> tuple[str, st
         response_mode = "safety" if CRISIS_PATTERN.search(latest_student_message) else "intent"
         return intent_reply, response_mode
 
-    if _client is None:
+    if _client is None or not allow_hosted:
         return generate_guided_reply(conversation_history), "guided"
 
     try:

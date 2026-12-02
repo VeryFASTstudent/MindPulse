@@ -19,7 +19,10 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
 from app.auth.dependencies import require_role
-from app.chat.schemas import ChatMessageRequest, ChatReplyResponse, CheckinConfirmRequest, MessageOut, SessionOut
+from app.chat.schemas import (
+    ChatMessageRequest, ChatReplyResponse, CheckinConfirmRequest,
+    CheckinConfirmResponse, MessageOut, SessionOut,
+)
 from app.core.config import settings
 from app.chat.service import handle_student_message
 from app.behavior.schemas import CheckinRequest
@@ -57,44 +60,51 @@ async def send_message(
     # Signal extraction (sentiment + chat behavior) runs AFTER the response
     # is sent, so it can never slow down or break the chat itself.
     background_tasks.add_task(process_student_message, db, student_message)
+    session = await db.chat_sessions.find_one({"_id": student_message["session_id"]}, {"checkin_draft": 1})
+    draft = (session or {}).get("checkin_draft")
     return ChatReplyResponse(
         session_id=str(student_message["session_id"]),
         student_message=student_message,
         assistant_message=assistant_message,
         response_mode=response_mode,
-        checkin_state=(
-            (await db.chat_sessions.find_one({"_id": student_message["session_id"]}) or {})
-            .get("checkin_draft", {})
-            .get("status")
-        ),
-        checkin_draft=(
-            (await db.chat_sessions.find_one({"_id": student_message["session_id"]}) or {})
-            .get("checkin_draft")
-        ),
+        checkin_state=(draft or {}).get("status"),
+        checkin_draft=draft,
     )
 
 
-@router.post("/checkin/confirm")
+@router.post("/checkin/confirm", response_model=CheckinConfirmResponse, response_model_exclude_none=True)
 async def confirm_checkin(
     data: CheckinConfirmRequest,
     user: dict = Depends(require_role(["student"])),
     db: AsyncIOMotorDatabase = Depends(get_database),
 ):
-    session = await db.chat_sessions.find_one({"_id": data.session_id, "student_id": user["_id"]})
+    if not ObjectId.is_valid(data.session_id):
+        raise NotFoundError(detail="Chat session not found")
+    session_filter = {"_id": ObjectId(data.session_id), "student_id": user["_id"]}
+    session = await db.chat_sessions.find_one(session_filter)
     if session is None or session.get("checkin_draft", {}).get("status") != "awaiting_confirmation":
         raise HTTPException(status_code=400, detail="No check-in is awaiting confirmation")
     draft = session["checkin_draft"]
     if data.action == "cancel":
-        await db.chat_sessions.update_one({"_id": data.session_id}, {"$set": {"checkin_draft.status": "cancelled"}})
+        await db.chat_sessions.update_one(session_filter, {"$set": {"checkin_draft.status": "cancelled"}})
         return {"status": "cancelled"}
     if data.action == "edit":
         draft["status"] = "collecting"
         draft["field"] = "stress"
         draft["values"] = {}
-        await db.chat_sessions.update_one({"_id": data.session_id}, {"$set": {"checkin_draft": draft}})
+        await db.chat_sessions.update_one(session_filter, {"$set": {"checkin_draft": draft}})
         return {"status": "collecting", "message": "Let's edit your check-in. What is your stress level from 1 to 10?"}
-    saved = await submit_checkin(db, user["_id"], CheckinRequest(**draft["values"]))
-    await db.chat_sessions.update_one({"_id": data.session_id}, {"$set": {"checkin_draft.status": "saved"}})
+    values = draft["values"]
+    saved = await submit_checkin(
+        db, user["_id"],
+        CheckinRequest(
+            self_rated_stress=values["stress"],
+            workload=values["workload"],
+            sleep_hours=values["sleep_hours"],
+            activity_score=values["activity"],
+        ),
+    )
+    await db.chat_sessions.update_one(session_filter, {"$set": {"checkin_draft.status": "saved"}})
     return {"status": "saved", "checkin": saved}
 
 
@@ -113,6 +123,8 @@ async def get_session_messages(
     user: dict = Depends(require_role(["student"])),
     db: AsyncIOMotorDatabase = Depends(get_database),
 ):
+    if not ObjectId.is_valid(session_id):
+        raise NotFoundError(detail="Chat session not found")
     session = await db.chat_sessions.find_one({"_id": ObjectId(session_id)})
     if session is None:
         raise NotFoundError(detail="Chat session not found")

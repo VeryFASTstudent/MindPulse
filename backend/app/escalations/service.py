@@ -103,7 +103,7 @@ async def create_sustained_escalations(
 
         has_notifications = True
         delivery_collection = getattr(db, "alert_deliveries", None)
-        if recipient_role == "counselor":
+        if recipient_role == "counselor" and settings.university_psychologist_email:
             delivery = {
                 "alert_id": result.upserted_id,
                 "student_id": student_id,

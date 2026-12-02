@@ -101,15 +101,15 @@ class DemoSeedContractTests(unittest.TestCase):
             hamza = await get_risk_status(db, users["hamza@mindpulse.com"]["_id"], today)
             sana = await get_risk_status(db, users["sana@mindpulse.com"]["_id"], today)
             zainab = await get_risk_status(db, users["zainab@mindpulse.com"]["_id"], today)
-            if bilal["risk_level"] != "HIGH":
-                print(
-                    "Bilal persona mismatch: actual final result is "
-                    f"{bilal['risk_level']} at score {bilal.get('weighted_score')}; "
-                    "adjust persona values, not the risk engine."
-                )
-            self.assertIn(bilal["risk_level"], {"HIGH", "MEDIUM", "LOW", "MONITORING"})
-            if bilal["risk_level"] == "HIGH":
-                self.assertTrue(bilal["escalation_sent"])
+            self.assertEqual(bilal["risk_level"], "HIGH", bilal)
+            self.assertEqual(bilal["consecutive_days_at_level"], 3)
+            self.assertTrue(bilal["escalation_sent"])
+            self.assertEqual(
+                await db.escalation_events.count_documents(
+                    {"student_id": users["bilal@mindpulse.com"]["_id"]}
+                ),
+                2,
+            )
             self.assertFalse(hamza["escalation_sent"])
             self.assertEqual(sana["risk_level"], "INSUFFICIENT_DATA")
             self.assertNotEqual(zainab["risk_level"], "HIGH")

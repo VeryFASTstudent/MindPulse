@@ -6,13 +6,18 @@ student, AI, risk, and student-initiated referral APIs.
 """
 
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
+from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 
 from ai.sentiment_model import warm_up as warm_up_sentiment_model
+from app.account import reminders
+from app.account.routes import router as account_router
+from app.account.service import deletion_worker, email_is_ready
 from app.auth.routes import router as auth_router
 from app.behavior.routes import router as behavior_router
 from app.chat.routes import router as chat_router
@@ -25,6 +30,8 @@ from app.sentiment.routes import router as sentiment_router
 from app.referral.routes import router as referral_router
 from app.dashboards.routes import router as dashboards_router
 
+WEB_ROOT = Path(__file__).resolve().parents[2] / "web"
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -34,10 +41,16 @@ async def lifespan(app: FastAPI):
     # Load the sentiment model in the background so the server starts
     # immediately (first run downloads the model, which can take minutes).
     warm_up_task = asyncio.create_task(warm_up_sentiment_model())
-    yield
-    # Shutdown
-    warm_up_task.cancel()
-    await close_mongo_connection()
+    cleanup_task = asyncio.create_task(deletion_worker(get_database()))
+    reminder_task = asyncio.create_task(reminders.reminder_worker(get_database()))
+    try:
+        yield
+    finally:
+        for task in (warm_up_task, cleanup_task, reminder_task):
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+        await close_mongo_connection()
 
 
 app = FastAPI(
@@ -57,6 +70,22 @@ app.add_middleware(
 )
 
 
+@app.middleware("http")
+async def apply_response_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Frame-Options"] = "DENY"
+    if request.url.path == "/" or not request.url.path.startswith("/assets/"):
+        response.headers["Cache-Control"] = "no-store"
+    if request.url.path == "/" and WEB_ROOT.is_dir():
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; style-src 'self'; img-src 'self'; "
+            "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+        )
+    return response
+
+
 @app.get("/health", tags=["system"])
 async def health_check():
     """Basic liveness + DB connectivity check."""
@@ -70,10 +99,26 @@ async def health_check():
 
 @app.get("/", include_in_schema=False)
 async def root():
+    if (WEB_ROOT / "index.html").is_file():
+        return FileResponse(WEB_ROOT / "index.html")
     return RedirectResponse(url="/docs")
 
 
+@app.get("/app-info", tags=["system"])
+async def app_info():
+    return {
+        "sentiment": settings.sentiment_backend if settings.sentiment_enabled else "disabled",
+        "email_recovery": email_is_ready(),
+        "requires_university_email": settings.require_university_email,
+        "push_key": settings.vapid_public_key if reminders.configured() else None,
+        "hosted_chat": bool(
+            settings.gemini_api_key if settings.chat_provider == "gemini" else settings.openai_api_key
+        ),
+    }
+
+
 app.include_router(auth_router, prefix="/auth", tags=["auth"])
+app.include_router(account_router, prefix="/account", tags=["account"])
 app.include_router(consent_router, prefix="/consent", tags=["consent"])
 app.include_router(chat_router, prefix="/chat", tags=["chat"])
 app.include_router(behavior_router, prefix="/behavior", tags=["behavior"])
@@ -81,3 +126,10 @@ app.include_router(sentiment_router, prefix="/sentiment", tags=["sentiment"])
 app.include_router(risk_router, prefix="/risk", tags=["risk"])
 app.include_router(referral_router, prefix="/referral", tags=["referral"])
 app.include_router(dashboards_router, prefix="/dashboard", tags=["dashboard"])
+
+if WEB_ROOT.is_dir():
+    @app.get("/push-worker.js", include_in_schema=False)
+    async def push_worker():
+        return FileResponse(WEB_ROOT / "push-worker.js", media_type="application/javascript")
+
+    app.mount("/assets", StaticFiles(directory=WEB_ROOT), name="web-assets")

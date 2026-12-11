@@ -249,7 +249,10 @@ async def _seed_panel_appointments(db: Any, student: dict[str, Any]) -> None:
     profile = await db.counselors.find_one({"user_id": counselor["_id"]})
     tomorrow = (_day_start(datetime.now(timezone.utc).date()) + timedelta(days=1)).replace(tzinfo=timezone.utc)
     slots = [tomorrow + timedelta(hours=hour) for hour in (8, 9, 10)]
-    await set_counselor_slots(db, counselor["_id"], slots)
+    await db.counselors.update_one(
+        {"user_id": counselor["_id"], "is_active": True},
+        {"$addToSet": {"slots": {"$each": slots}}},
+    )
     request = await create_referral_request(
         db, student, profile["_id"], student_confirmed=True, slot_start=slots[0],
     )

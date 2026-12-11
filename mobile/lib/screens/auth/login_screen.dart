@@ -106,6 +106,14 @@ class _LoginScreenState extends State<LoginScreen> {
                         child: const Text("Don't have an account? Sign up"),
                       ),
                     ),
+                    Center(
+                      child: TextButton(
+                        onPressed: () => Navigator.of(context)
+                            .pushNamed(AppRoutes.parentInvite),
+                        child:
+                            const Text('Have a parent invitation? Join here'),
+                      ),
+                    ),
                   ],
                 ),
               ),

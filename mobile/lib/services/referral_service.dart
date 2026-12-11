@@ -5,16 +5,14 @@ import 'package:http/http.dart' as http;
 import '../core/constants.dart';
 import '../models/referral_model.dart';
 import 'api_exception.dart';
-import 'token_storage_service.dart';
+import 'authenticated_client.dart';
 
 class ReferralService {
-  final TokenStorageService _tokenStorage = TokenStorageService();
+  final AuthenticatedClient _authenticatedClient = AuthenticatedClient();
 
   Future<List<CounselorModel>> getCounselors() async {
-    final response = await http.get(
-      Uri.parse(ApiConstants.counselors),
-      headers: await _authHeaders(),
-    );
+    final response =
+        await _authenticatedClient.get(Uri.parse(ApiConstants.counselors));
     if (response.statusCode != 200) {
       throw ApiException(response.statusCode, _extractDetail(response));
     }
@@ -25,10 +23,8 @@ class ReferralService {
   }
 
   Future<List<ExternalSupportResourceModel>> getExternalResources() async {
-    final response = await http.get(
-      Uri.parse(ApiConstants.externalSupportResources),
-      headers: await _authHeaders(),
-    );
+    final response = await _authenticatedClient
+        .get(Uri.parse(ApiConstants.externalSupportResources));
     if (response.statusCode != 200) {
       throw ApiException(response.statusCode, _extractDetail(response));
     }
@@ -40,10 +36,8 @@ class ReferralService {
   }
 
   Future<List<ReferralModel>> getMyRequests() async {
-    final response = await http.get(
-      Uri.parse(ApiConstants.myReferrals),
-      headers: await _authHeaders(),
-    );
+    final response =
+        await _authenticatedClient.get(Uri.parse(ApiConstants.myReferrals));
     if (response.statusCode != 200) {
       throw ApiException(response.statusCode, _extractDetail(response));
     }
@@ -54,9 +48,9 @@ class ReferralService {
   }
 
   Future<ReferralModel> requestSupport(String counselorId) async {
-    final response = await http.post(
+    final response = await _authenticatedClient.post(
       Uri.parse(ApiConstants.referralRequests),
-      headers: await _authHeaders(),
+      headers: {'Content-Type': 'application/json'},
       body: jsonEncode({
         'counselor_id': counselorId,
         'student_confirmed': true,
@@ -69,10 +63,8 @@ class ReferralService {
   }
 
   Future<List<ReferralModel>> getCounselorInbox() async {
-    final response = await http.get(
-      Uri.parse(ApiConstants.counselorInbox),
-      headers: await _authHeaders(),
-    );
+    final response =
+        await _authenticatedClient.get(Uri.parse(ApiConstants.counselorInbox));
     if (response.statusCode != 200) {
       throw ApiException(response.statusCode, _extractDetail(response));
     }
@@ -86,23 +78,15 @@ class ReferralService {
     String requestId,
     String status,
   ) async {
-    final response = await http.patch(
+    final response = await _authenticatedClient.patch(
       Uri.parse('${ApiConstants.referralRequests}/$requestId'),
-      headers: await _authHeaders(),
+      headers: {'Content-Type': 'application/json'},
       body: jsonEncode({'status': status}),
     );
     if (response.statusCode != 200) {
       throw ApiException(response.statusCode, _extractDetail(response));
     }
     return ReferralModel.fromJson(jsonDecode(response.body));
-  }
-
-  Future<Map<String, String>> _authHeaders() async {
-    final token = await _tokenStorage.getAccessToken();
-    return {
-      'Content-Type': 'application/json',
-      if (token != null) 'Authorization': 'Bearer $token',
-    };
   }
 
   String _extractDetail(http.Response response) {

@@ -22,6 +22,10 @@ class ApiConstants {
   static const String login = '$apiBaseUrl/auth/login';
   static const String refresh = '$apiBaseUrl/auth/refresh';
   static const String me = '$apiBaseUrl/auth/me';
+  static const String parentRegister = '$apiBaseUrl/account/parents/register';
+  static const String linkedParents = '$apiBaseUrl/account/parents';
+  static const String parentInvite = '$apiBaseUrl/account/parents/invite';
+  static const String acceptParentInvite = '$apiBaseUrl/account/parents/accept';
 
   static const String chatMessage = '$apiBaseUrl/chat/message';
 

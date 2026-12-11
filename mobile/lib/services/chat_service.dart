@@ -6,26 +6,16 @@ import '../core/constants.dart';
 import '../models/chat_message_model.dart';
 import 'api_exception.dart';
 import 'authenticated_client.dart';
-import 'token_storage_service.dart';
 
 class ChatService {
-  final TokenStorageService _tokenStorage = TokenStorageService();
   final AuthenticatedClient _authenticatedClient = AuthenticatedClient();
-
-  Future<Map<String, String>> _authHeaders() async {
-    final token = await _tokenStorage.getAccessToken();
-    return {
-      'Content-Type': 'application/json',
-      if (token != null) 'Authorization': 'Bearer $token',
-    };
-  }
 
   /// Sends a message and returns [studentMessage, assistantMessage] in
   /// that order, matching the backend's ChatReplyResponse shape.
   Future<ChatSendResult> sendMessage(String text) async {
-    final response = await http.post(
+    final response = await _authenticatedClient.post(
       Uri.parse(ApiConstants.chatMessage),
-      headers: await _authHeaders(),
+      headers: {'Content-Type': 'application/json'},
       body: jsonEncode({'text': text}),
     );
 
@@ -45,15 +35,16 @@ class ChatService {
   }
 
   Future<String> confirmCheckin(String sessionId, String action) async {
-    final response = await http.post(
+    final response = await _authenticatedClient.post(
       Uri.parse('${ApiConstants.apiBaseUrl}/chat/checkin/confirm'),
-      headers: await _authHeaders(),
+      headers: {'Content-Type': 'application/json'},
       body: jsonEncode({'session_id': sessionId, 'action': action}),
     );
     if (response.statusCode != 200) {
       throw ApiException(response.statusCode, _extractDetail(response));
     }
-    return (jsonDecode(response.body) as Map<String, dynamic>)['status'] as String;
+    return (jsonDecode(response.body) as Map<String, dynamic>)['status']
+        as String;
   }
 
   Future<List<ChatMessage>> getRecentMessages() async {
@@ -71,7 +62,8 @@ class ChatService {
     for (final session in sessions.reversed) {
       final sessionId = (session as Map<String, dynamic>)['_id'] as String;
       final messagesResponse = await _authenticatedClient.get(
-        Uri.parse('${ApiConstants.apiBaseUrl}/chat/sessions/$sessionId/messages'),
+        Uri.parse(
+            '${ApiConstants.apiBaseUrl}/chat/sessions/$sessionId/messages'),
       );
       if (messagesResponse.statusCode != 200) {
         throw ApiException(
@@ -79,7 +71,8 @@ class ChatService {
       }
       final messages = jsonDecode(messagesResponse.body) as List<dynamic>;
       allMessages.addAll(
-        messages.map((item) => ChatMessage.fromJson(item as Map<String, dynamic>)),
+        messages
+            .map((item) => ChatMessage.fromJson(item as Map<String, dynamic>)),
       );
     }
     return allMessages;

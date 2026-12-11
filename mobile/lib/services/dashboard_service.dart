@@ -6,16 +6,14 @@ import '../core/constants.dart';
 import '../models/dashboard_models.dart';
 import '../models/referral_model.dart';
 import 'api_exception.dart';
-import 'token_storage_service.dart';
+import 'authenticated_client.dart';
 
 class DashboardService {
-  final TokenStorageService _tokenStorage = TokenStorageService();
+  final AuthenticatedClient _authenticatedClient = AuthenticatedClient();
 
   Future<List<ParentStudentSummary>> getParentStudents() async {
-    final response = await http.get(
-      Uri.parse(ApiConstants.parentStudents),
-      headers: await _authHeaders(),
-    );
+    final response =
+        await _authenticatedClient.get(Uri.parse(ApiConstants.parentStudents));
     if (response.statusCode != 200) {
       throw ApiException(response.statusCode, _extractDetail(response));
     }
@@ -27,10 +25,8 @@ class DashboardService {
   }
 
   Future<AdminOverview> getAdminOverview() async {
-    final response = await http.get(
-      Uri.parse(ApiConstants.adminOverview),
-      headers: await _authHeaders(),
-    );
+    final response =
+        await _authenticatedClient.get(Uri.parse(ApiConstants.adminOverview));
     if (response.statusCode != 200) {
       throw ApiException(response.statusCode, _extractDetail(response));
     }
@@ -38,10 +34,8 @@ class DashboardService {
   }
 
   Future<List<EscalationModel>> getCounselorEscalations() async {
-    final response = await http.get(
-      Uri.parse(ApiConstants.counselorEscalations),
-      headers: await _authHeaders(),
-    );
+    final response = await _authenticatedClient
+        .get(Uri.parse(ApiConstants.counselorEscalations));
     if (response.statusCode != 200) {
       throw ApiException(response.statusCode, _extractDetail(response));
     }
@@ -55,9 +49,9 @@ class DashboardService {
     String eventId,
     String status,
   ) async {
-    final response = await http.patch(
+    final response = await _authenticatedClient.patch(
       Uri.parse(ApiConstants.counselorEscalationStatus(eventId)),
-      headers: await _authHeaders(),
+      headers: {'Content-Type': 'application/json'},
       body: jsonEncode({'status': status}),
     );
     if (response.statusCode != 200) {
@@ -67,10 +61,8 @@ class DashboardService {
   }
 
   Future<List<AdminUserModel>> getAdminUsers() async {
-    final response = await http.get(
-      Uri.parse(ApiConstants.adminUsers),
-      headers: await _authHeaders(),
-    );
+    final response =
+        await _authenticatedClient.get(Uri.parse(ApiConstants.adminUsers));
     if (response.statusCode != 200) {
       throw ApiException(response.statusCode, _extractDetail(response));
     }
@@ -84,9 +76,9 @@ class DashboardService {
     String userId,
     bool isActive,
   ) async {
-    final response = await http.patch(
+    final response = await _authenticatedClient.patch(
       Uri.parse('${ApiConstants.adminUsers}/$userId'),
-      headers: await _authHeaders(),
+      headers: {'Content-Type': 'application/json'},
       body: jsonEncode({'is_active': isActive}),
     );
     if (response.statusCode != 200) {
@@ -96,10 +88,8 @@ class DashboardService {
   }
 
   Future<List<AuditEventModel>> getAdminAudit() async {
-    final response = await http.get(
-      Uri.parse(ApiConstants.adminAudit),
-      headers: await _authHeaders(),
-    );
+    final response =
+        await _authenticatedClient.get(Uri.parse(ApiConstants.adminAudit));
     if (response.statusCode != 200) {
       throw ApiException(response.statusCode, _extractDetail(response));
     }
@@ -110,10 +100,8 @@ class DashboardService {
   }
 
   Future<RiskConfigurationModel> getRiskConfiguration() async {
-    final response = await http.get(
-      Uri.parse(ApiConstants.adminRiskConfiguration),
-      headers: await _authHeaders(),
-    );
+    final response = await _authenticatedClient
+        .get(Uri.parse(ApiConstants.adminRiskConfiguration));
     if (response.statusCode != 200) {
       throw ApiException(response.statusCode, _extractDetail(response));
     }
@@ -123,9 +111,9 @@ class DashboardService {
   Future<RiskConfigurationModel> updateRiskConfiguration(
     RiskConfigurationModel configuration,
   ) async {
-    final response = await http.put(
+    final response = await _authenticatedClient.put(
       Uri.parse(ApiConstants.adminRiskConfiguration),
-      headers: await _authHeaders(),
+      headers: {'Content-Type': 'application/json'},
       body: jsonEncode(configuration.toJson()),
     );
     if (response.statusCode != 200) {
@@ -135,10 +123,8 @@ class DashboardService {
   }
 
   Future<List<ExternalSupportResourceModel>> getAdminSupportResources() async {
-    final response = await http.get(
-      Uri.parse(ApiConstants.adminSupportResources),
-      headers: await _authHeaders(),
-    );
+    final response = await _authenticatedClient
+        .get(Uri.parse(ApiConstants.adminSupportResources));
     if (response.statusCode != 200) {
       throw ApiException(response.statusCode, _extractDetail(response));
     }
@@ -156,12 +142,9 @@ class DashboardService {
     String? contactEmail,
     String? websiteUrl,
   }) async {
-    final response = await http.post(
+    final response = await _authenticatedClient.post(
       Uri.parse(ApiConstants.adminSupportResources),
-      headers: {
-        'Content-Type': 'application/json',
-        ...await _authHeaders(),
-      },
+      headers: {'Content-Type': 'application/json'},
       body: jsonEncode({
         'name': name,
         'specialization': specialization,
@@ -180,25 +163,15 @@ class DashboardService {
     String resourceId,
     bool isActive,
   ) async {
-    final response = await http.patch(
+    final response = await _authenticatedClient.patch(
       Uri.parse('${ApiConstants.adminSupportResources}/$resourceId'),
-      headers: {
-        'Content-Type': 'application/json',
-        ...await _authHeaders(),
-      },
+      headers: {'Content-Type': 'application/json'},
       body: jsonEncode({'is_active': isActive}),
     );
     if (response.statusCode != 200) {
       throw ApiException(response.statusCode, _extractDetail(response));
     }
     return ExternalSupportResourceModel.fromJson(jsonDecode(response.body));
-  }
-
-  Future<Map<String, String>> _authHeaders() async {
-    final token = await _tokenStorage.getAccessToken();
-    return {
-      if (token != null) 'Authorization': 'Bearer $token',
-    };
   }
 
   String _extractDetail(http.Response response) {

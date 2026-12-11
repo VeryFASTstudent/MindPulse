@@ -64,6 +64,32 @@ class AuthService {
     );
   }
 
+  Future<void> registerParentWithInvite({
+    required String code,
+    required String email,
+    required String password,
+    required String fullName,
+  }) async {
+    final response = await http.post(
+      Uri.parse(ApiConstants.parentRegister),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'code': code,
+        'email': email,
+        'password': password,
+        'full_name': fullName,
+      }),
+    );
+    if (response.statusCode != 201) {
+      throw ApiException(response.statusCode, _extractDetail(response));
+    }
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    await _tokenStorage.saveTokens(
+      accessToken: data['access_token'] as String,
+      refreshToken: data['refresh_token'] as String,
+    );
+  }
+
   /// Fetches the current user using the stored access token.
   /// Returns null if there's no token or it's invalid/expired -- callers
   /// (SplashScreen, AuthProvider) treat null as "not logged in."

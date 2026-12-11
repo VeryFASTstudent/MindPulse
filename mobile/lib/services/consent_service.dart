@@ -5,34 +5,24 @@ import 'package:http/http.dart' as http;
 import '../core/constants.dart';
 import '../models/consent_model.dart';
 import '../services/api_exception.dart';
-import 'token_storage_service.dart';
+import 'authenticated_client.dart';
 
 class ConsentService {
-  final TokenStorageService _tokenStorage = TokenStorageService();
+  final AuthenticatedClient _authenticatedClient = AuthenticatedClient();
 
   Future<ConsentModel> getMine() async {
-    final response = await http.get(
-      Uri.parse(ApiConstants.myConsent),
-      headers: await _authHeaders(),
-    );
+    final response =
+        await _authenticatedClient.get(Uri.parse(ApiConstants.myConsent));
     return _parseResponse(response);
   }
 
   Future<ConsentModel> updateMine(ConsentModel consent) async {
-    final response = await http.put(
+    final response = await _authenticatedClient.put(
       Uri.parse(ApiConstants.myConsent),
-      headers: await _authHeaders(),
+      headers: {'Content-Type': 'application/json'},
       body: jsonEncode(consent.toJson()),
     );
     return _parseResponse(response);
-  }
-
-  Future<Map<String, String>> _authHeaders() async {
-    final token = await _tokenStorage.getAccessToken();
-    return {
-      'Content-Type': 'application/json',
-      if (token != null) 'Authorization': 'Bearer $token',
-    };
   }
 
   ConsentModel _parseResponse(http.Response response) {

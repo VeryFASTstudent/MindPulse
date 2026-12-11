@@ -108,6 +108,45 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  Future<bool> registerParentWithInvite({
+    required String code,
+    required String email,
+    required String password,
+    required String fullName,
+  }) async {
+    isLoading = true;
+    errorMessage = null;
+    notifyListeners();
+
+    try {
+      await _authService.registerParentWithInvite(
+        code: code,
+        email: email,
+        password: password,
+        fullName: fullName,
+      );
+      final user = await _authService.getCurrentUser();
+      if (user == null || user.role != 'parent') {
+        await _authService.logout();
+        errorMessage = 'Could not verify the parent account. Please try again.';
+        return false;
+      }
+      currentUser = user;
+      status = AuthStatus.authenticated;
+      return true;
+    } on ApiException catch (error) {
+      errorMessage = error.message;
+      return false;
+    } catch (_) {
+      errorMessage =
+          'Could not connect to MindPulse. Check that the backend is running and try again.';
+      return false;
+    } finally {
+      isLoading = false;
+      notifyListeners();
+    }
+  }
+
   Future<void> logout() async {
     await _authService.logout();
     currentUser = null;

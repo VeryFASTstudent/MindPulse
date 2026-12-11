@@ -262,7 +262,6 @@ async function chat() {
   const selected = sessions.find(item => id(item) === state.chatSession) || sessions[0];
   state.chatSession = selected ? id(selected) : "";
   const messages = selected ? await request(`/chat/sessions/${state.chatSession}/messages`) : [];
-  const latestReply = messages.findLast(message => message.sender === "assistant");
   const draft = selected?.checkin_draft;
   return `${header("Reflection chat", "Talk through university life and what’s on your mind.")}
     <section class="card stack">
@@ -276,9 +275,7 @@ async function chat() {
       ${draft?.status === "awaiting_confirmation" ? `<div class="notice stack-tight"><strong>Review your daily check-in</strong>
       <span>Stress ${draft.values.stress}/10 · workload ${draft.values.workload}/10 · sleep ${draft.values.sleep_hours} h · activity ${draft.values.activity}/10</span>
       <div class="row">${["confirm", "edit", "cancel"].map(action => button(display(action), "chat-checkin", `data-value="${action}"`, action === "confirm" ? "" : "secondary")).join("")}</div></div>` : ""}
-      ${latestReply?.response_mode === "hosted" ? "<small>Latest reply used hosted AI.</small>" : ""}
       <form id="chat-form" class="chat-compose"><input name="text" aria-label="Message" placeholder="Write a message" required maxlength="2000"><button class="button">Send</button></form>
-      <div class="row">${button("Start a guided check-in", "chat-prompt", 'data-value="Start check-in"', "secondary")}</div>
       <small>Chat is private to your account. The assistive guide is designed for everyday well-being reflection.</small>
     </section>`;
 }

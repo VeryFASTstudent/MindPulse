@@ -4,10 +4,12 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Response
 from app.account import reminders, service
 from app.account.schemas import (
     DeletionReceipt, DeletionReceiptRequest, DeletionRequest, InviteAccept,
-    InviteRequest, InviteResult, LinkedParent, ResetConfirmation, ResetRequest,
-    PushSubscription, StudentProfile,
+    InviteRequest, InviteResult, LinkedParent, ParentInviteRegistration,
+    ResetConfirmation, ResetRequest, PushSubscription, StudentProfile,
 )
 from app.auth.dependencies import require_role
+from app.auth.schemas import Token
+from app.auth.security import create_access_token, create_refresh_token
 from app.core.exceptions import NotFoundError, ServiceUnavailableError
 from app.db.mongodb import get_database
 
@@ -53,7 +55,27 @@ async def show_parents(user: dict = Depends(student_only), db=Depends(get_databa
 
 @router.post("/parents/invite", response_model=InviteResult, status_code=201)
 async def invite_parent(data: InviteRequest, user: dict = Depends(student_only), db=Depends(get_database)):
-    return await service.create_parent_invite(db, user["_id"], data.parent_email)
+    return await service.create_parent_invite(db, user["_id"], str(data.parent_email))
+
+
+@router.post("/parents/register", response_model=Token, status_code=201)
+async def register_parent_from_invite(
+    data: ParentInviteRegistration,
+    db=Depends(get_database),
+):
+    parent = await service.register_parent_with_invite(
+        db,
+        data.code,
+        str(data.email),
+        data.password,
+        data.full_name,
+    )
+    user_id = str(parent["_id"])
+    auth_version = parent.get("auth_version", 0)
+    return Token(
+        access_token=create_access_token(user_id, parent["role"], auth_version),
+        refresh_token=create_refresh_token(user_id, parent["role"], auth_version),
+    )
 
 
 @router.post("/parents/accept", status_code=204)

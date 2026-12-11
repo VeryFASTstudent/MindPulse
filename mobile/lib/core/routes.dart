@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../screens/auth/login_screen.dart';
+import '../screens/auth/parent_invite_screen.dart';
 import '../screens/auth/register_screen.dart';
 import '../screens/home/home_shell.dart';
 import '../screens/splash/splash_screen.dart';
@@ -11,6 +12,7 @@ class AppRoutes {
   static const String splash = '/';
   static const String login = '/login';
   static const String register = '/register';
+  static const String parentInvite = '/parent-invite';
   static const String home = '/home';
 }
 
@@ -23,6 +25,8 @@ class AppRouter {
         return MaterialPageRoute(builder: (_) => const LoginScreen());
       case AppRoutes.register:
         return MaterialPageRoute(builder: (_) => const RegisterScreen());
+      case AppRoutes.parentInvite:
+        return MaterialPageRoute(builder: (_) => const ParentInviteScreen());
       case AppRoutes.home:
         return MaterialPageRoute(builder: (_) => const HomeShell());
       default:

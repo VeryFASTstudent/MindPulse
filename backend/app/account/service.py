@@ -9,10 +9,15 @@ from urllib.parse import urlencode
 
 from bson import ObjectId
 import httpx
+from pymongo.errors import DuplicateKeyError
 
 from app.auth.security import hash_password, verify_password
 from app.core.config import settings
-from app.core.exceptions import NotFoundError, ValidationFailedError
+from app.core.exceptions import (
+    NotFoundError,
+    ServiceUnavailableError,
+    ValidationFailedError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +50,30 @@ async def send_reset_email(recipient: str, token: str) -> None:
                 "from": settings.email_from,
                 "to": [recipient],
                 "subject": "Reset your MindPulse password",
+                "text": text,
+            },
+        )
+        response.raise_for_status()
+
+
+async def send_parent_invite_email(recipient: str, code: str) -> None:
+    text = (
+        "A MindPulse student invited you to view their shared well-being summary. "
+        "This invitation does not share private chat messages.\n\n"
+        f"Open MindPulse at {settings.public_app_url.rstrip('/')} and choose "
+        "'Have an invite? Create a parent account'. Enter this email address and "
+        f"invitation code: {code}\n\n"
+        "If you already have a parent account, sign in and enter the code from "
+        "the Parent dashboard. The invitation expires in 48 hours."
+    )
+    async with httpx.AsyncClient(timeout=12) as client:
+        response = await client.post(
+            "https://api.resend.com/emails",
+            headers={"Authorization": f"Bearer {settings.email_api_key}"},
+            json={
+                "from": settings.email_from,
+                "to": [recipient],
+                "subject": "Your MindPulse parent invitation",
                 "text": text,
             },
         )
@@ -97,14 +126,96 @@ async def confirm_password_reset(db, token: str, password: str) -> None:
 
 
 async def create_parent_invite(db, student_id: ObjectId, email: str) -> dict:
+    if email_is_ready() is False and settings.environment == "production":
+        raise ServiceUnavailableError(
+            detail="Parent invitations are unavailable until email delivery is configured"
+        )
+
     code = secrets.token_urlsafe(24)
     expires_at = utc_now() + timedelta(days=2)
+    email = email.lower()
     await db.parent_invites.update_one(
         {"student_id": student_id, "parent_email": email.lower()},
         {"$set": {"digest": digest(code), "expires_at": expires_at}},
         upsert=True,
     )
-    return {"code": code, "expires_at": expires_at}
+    if email_is_ready():
+        try:
+            await send_parent_invite_email(email, code)
+        except httpx.HTTPError as error:
+            await db.parent_invites.delete_one(
+                {"student_id": student_id, "digest": digest(code)}
+            )
+            logger.warning("Parent invitation email delivery failed")
+            raise ServiceUnavailableError(
+                detail="Could not send the parent invitation. Please try again."
+            ) from error
+        return {
+            "message": "Invitation email sent. It expires in 48 hours.",
+            "invite_code": None,
+            "expires_at": expires_at,
+        }
+
+    return {
+        "message": "Email is not configured in development. Share this code directly with the parent.",
+        "invite_code": code,
+        "expires_at": expires_at,
+    }
+
+
+async def register_parent_with_invite(
+    db,
+    code: str,
+    email: str,
+    password: str,
+    full_name: str,
+) -> dict:
+    email = email.lower()
+    lookup = {
+        "digest": digest(code),
+        "expires_at": {"$gt": utc_now()},
+        "parent_email": email,
+    }
+    invite = await db.parent_invites.find_one(lookup)
+    if invite is None:
+        raise ValidationFailedError(
+            detail="This invitation code is invalid or expired for this email"
+        )
+
+    student = await db.users.find_one(
+        {"_id": invite["student_id"], "role": "student", "is_active": True},
+        {"_id": 1},
+    )
+    if student is None:
+        raise ValidationFailedError(
+            detail="This invitation code is invalid or expired for this email"
+        )
+
+    existing = await db.users.find_one({"email": email}, {"_id": 1})
+    if existing is not None:
+        raise ValidationFailedError(
+            detail="This email already has an account. Sign in as a parent and accept the invitation from the Parent dashboard."
+        )
+
+    parent = {
+        "role": "parent",
+        "email": email,
+        "password_hash": hash_password(password),
+        "full_name": full_name.strip(),
+        "linked_student_ids": [invite["student_id"]],
+        "created_at": utc_now(),
+        "is_active": True,
+    }
+    try:
+        result = await db.users.insert_one(parent)
+    except DuplicateKeyError:
+        raise ValidationFailedError(
+            detail="This email already has an account. Sign in as a parent and accept the invitation from the Parent dashboard."
+        ) from None
+
+    await db.parent_invites.delete_one(lookup)
+    parent["_id"] = result.inserted_id
+    return parent
 
 
 async def accept_parent_invite(db, parent: dict, code: str) -> None:

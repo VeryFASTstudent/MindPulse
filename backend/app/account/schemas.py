@@ -1,7 +1,13 @@
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import (
+    BaseModel,
+    EmailStr,
+    Field,
+    StringConstraints,
+    field_validator,
+)
 
 from app.core.object_id import PyObjectId
 
@@ -18,12 +24,29 @@ class InviteRequest(BaseModel):
 
 
 class InviteResult(BaseModel):
-    code: str
+    message: str
+    invite_code: str | None = None
     expires_at: datetime
 
 
 class InviteAccept(BaseModel):
     code: str = Field(min_length=20, max_length=100)
+
+
+class ParentInviteRegistration(BaseModel):
+    code: str = Field(min_length=20, max_length=100)
+    email: EmailStr
+    password: str = Field(min_length=8)
+    full_name: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=2, max_length=100)
+    ]
+
+    @field_validator("password")
+    @classmethod
+    def validate_password_length(cls, value: str) -> str:
+        if len(value.encode("utf-8")) > 72:
+            raise ValueError("Password must be at most 72 UTF-8 bytes")
+        return value
 
 
 class LinkedParent(BaseModel):

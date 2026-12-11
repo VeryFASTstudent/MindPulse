@@ -6,6 +6,7 @@ import '../../core/theme.dart';
 import '../../models/dashboard_models.dart';
 import '../../models/referral_model.dart';
 import '../../providers/auth_provider.dart';
+import '../../services/account_service.dart';
 import '../../services/api_exception.dart';
 import '../../services/dashboard_service.dart';
 import '../../services/referral_service.dart';
@@ -241,6 +242,7 @@ class ParentDashboard extends StatefulWidget {
 
 class _ParentDashboardState extends State<ParentDashboard> {
   final DashboardService _service = DashboardService();
+  final AccountService _accountService = AccountService();
   bool _loading = true;
   String? _error;
   List<ParentStudentSummary> _students = [];
@@ -271,12 +273,73 @@ class _ParentDashboardState extends State<ParentDashboard> {
     }
   }
 
+  Future<void> _acceptStudentInvite() async {
+    final controller = TextEditingController();
+    final code = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Link a student account'),
+        content: TextField(
+          controller: controller,
+          decoration: const InputDecoration(
+            labelText: 'Invitation code',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.pop(dialogContext, controller.text.trim()),
+            child: const Text('Link account'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (code == null || code.isEmpty || !mounted) return;
+
+    try {
+      await _accountService.acceptParentInvite(code);
+      await _load();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Student account linked.')),
+        );
+      }
+    } on ApiException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.message)),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not link the student account. Try again.'),
+          ),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Family well-being'),
-        actions: [_logoutAction(context)],
+        actions: [
+          IconButton(
+            tooltip: 'Link a student',
+            onPressed: _acceptStudentInvite,
+            icon: const Icon(Icons.link),
+          ),
+          _logoutAction(context),
+        ],
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())

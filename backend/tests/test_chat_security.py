@@ -38,6 +38,24 @@ class ChatSecurityTests(unittest.TestCase):
     def test_normalization_removes_zero_width_and_controls(self):
         self.assertEqual(normalize_text("  stress\u200b\n\t today "), "stress today")
 
+    def test_live_information_requests_reach_the_chat_model(self):
+        for text in ("what is the weather today", "tell me today's news"):
+            with self.subTest(text=text):
+                mode, reply = classify_input(text)
+                self.assertEqual(mode, "allowed")
+                self.assertIsNone(reply)
+
+    def test_out_of_scope_replies_are_specific_to_the_request(self):
+        code_mode, code_reply = classify_input("write python code for me")
+        homework_mode, homework_reply = classify_input("solve my homework")
+        medical_mode, medical_reply = classify_input("what medication should I take")
+
+        self.assertEqual(code_mode, "refused_out_of_scope")
+        self.assertEqual(homework_mode, "refused_out_of_scope")
+        self.assertEqual(medical_mode, "refused_out_of_scope")
+        self.assertNotEqual(code_reply, homework_reply)
+        self.assertNotEqual(homework_reply, medical_reply)
+
     def test_output_filter_rejects_sensitive_content(self):
         self.assertEqual(validate_model_output("token", "token"), "canary_or_length")
         self.assertEqual(validate_model_output("You have depression", "secret"), "diagnosis")

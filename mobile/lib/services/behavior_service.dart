@@ -6,19 +6,9 @@ import '../core/constants.dart';
 import '../models/checkin_model.dart';
 import 'api_exception.dart';
 import 'authenticated_client.dart';
-import 'token_storage_service.dart';
 
 class BehaviorService {
-  final TokenStorageService _tokenStorage = TokenStorageService();
   final AuthenticatedClient _authenticatedClient = AuthenticatedClient();
-
-  Future<Map<String, String>> _authHeaders() async {
-    final token = await _tokenStorage.getAccessToken();
-    return {
-      'Content-Type': 'application/json',
-      if (token != null) 'Authorization': 'Bearer $token',
-    };
-  }
 
   Future<CheckinModel> submitCheckin({
     required int stress,
@@ -26,9 +16,9 @@ class BehaviorService {
     required double sleepHours,
     required int activityScore,
   }) async {
-    final response = await http.post(
+    final response = await _authenticatedClient.post(
       Uri.parse(ApiConstants.checkin),
-      headers: await _authHeaders(),
+      headers: {'Content-Type': 'application/json'},
       body: jsonEncode({
         'self_rated_stress': stress,
         'workload': workload,
@@ -46,9 +36,8 @@ class BehaviorService {
   /// Returns null if the student hasn't checked in today yet (backend 404)
   /// -- callers treat that as "show the check-in prompt," not an error.
   Future<CheckinModel?> getTodayCheckin() async {
-    final response = await http.get(
+    final response = await _authenticatedClient.get(
       Uri.parse(ApiConstants.checkinToday),
-      headers: await _authHeaders(),
     );
 
     if (response.statusCode == 404) return null;
@@ -59,9 +48,8 @@ class BehaviorService {
   }
 
   Future<int> getStreak() async {
-    final response = await http.get(
+    final response = await _authenticatedClient.get(
       Uri.parse(ApiConstants.checkinStreak),
-      headers: await _authHeaders(),
     );
 
     if (response.statusCode != 200) {

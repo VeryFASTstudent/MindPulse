@@ -27,6 +27,15 @@ MindPulse is a university research prototype for voluntary well-being check-ins 
 
 Use this on the presentation laptop with Docker Desktop running. The commands create a dedicated local `mindpulse_panel` database containing labeled demo conversations. Run them from the repository root. If a local MindPulse instance is already using port 3000, stop that instance first.
 
+To add the same panel accounts and chats to the database selected by the current backend `.env` without resetting existing demo data, run this from `backend`:
+
+```powershell
+$env:ALLOW_DEMO_SEED = "true"
+python -m scripts.seed_panel_demo_data
+```
+
+This additive seed refuses account-email conflicts and requires the existing synthetic Bilal, parent, and counselor accounts.
+
 ```powershell
 docker compose up -d database
 docker compose build web

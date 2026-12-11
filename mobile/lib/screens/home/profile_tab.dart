@@ -1,11 +1,16 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/routes.dart';
 import '../../core/theme.dart';
 import '../../models/consent_model.dart';
+import '../../models/parent_link_model.dart';
 import '../../providers/auth_provider.dart';
+import '../../services/account_service.dart';
+import '../../services/api_exception.dart';
 import '../../services/consent_service.dart';
+import '../../utils/validators.dart';
 
 class ProfileTab extends StatefulWidget {
   const ProfileTab({super.key});
@@ -16,14 +21,120 @@ class ProfileTab extends StatefulWidget {
 
 class _ProfileTabState extends State<ProfileTab> {
   final ConsentService _consentService = ConsentService();
+  final AccountService _accountService = AccountService();
+  final TextEditingController _parentEmailController = TextEditingController();
   ConsentModel? _consent;
   bool _isLoadingConsent = true;
   bool _isSavingConsent = false;
+  bool _isLoadingParents = true;
+  bool _isInvitingParent = false;
+  List<LinkedParentModel> _linkedParents = [];
 
   @override
   void initState() {
     super.initState();
     _loadConsent();
+    _loadLinkedParents();
+  }
+
+  @override
+  void dispose() {
+    _parentEmailController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadLinkedParents() async {
+    try {
+      final parents = await _accountService.getLinkedParents();
+      if (mounted) setState(() => _linkedParents = parents);
+    } on ApiException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+              content: Text('Could not load linked parents: ${error.message}')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isLoadingParents = false);
+    }
+  }
+
+  Future<void> _inviteParent() async {
+    final email = _parentEmailController.text.trim();
+    if (Validators.email(email) != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enter a valid parent email address.')),
+      );
+      return;
+    }
+
+    setState(() => _isInvitingParent = true);
+    try {
+      final invite = await _accountService.inviteParent(email);
+      _parentEmailController.clear();
+      if (!mounted) return;
+      if (invite.inviteCode == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(invite.message)),
+        );
+      } else {
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Share the parent invitation'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(invite.message),
+                const SizedBox(height: 12),
+                SelectableText(invite.inviteCode!),
+                const SizedBox(height: 8),
+                Text(
+                  'Expires ${invite.expiresAt.toLocal().toString().split('.').first}',
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () async {
+                  await Clipboard.setData(
+                    ClipboardData(text: invite.inviteCode!),
+                  );
+                  if (dialogContext.mounted) Navigator.pop(dialogContext);
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Invitation code copied.')),
+                    );
+                  }
+                },
+                child: const Text('Copy code'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Done'),
+              ),
+            ],
+          ),
+        );
+      }
+    } on ApiException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.message)),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not send the invitation. Please try again.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isInvitingParent = false);
+    }
   }
 
   Future<void> _loadConsent() async {
@@ -183,6 +294,10 @@ class _ProfileTabState extends State<ProfileTab> {
               ],
             ),
           ),
+          if (user?.role == 'student') ...[
+            const SizedBox(height: 16),
+            _parentAccessCard(),
+          ],
           const SizedBox(height: 32),
           OutlinedButton.icon(
             onPressed: () async {
@@ -205,6 +320,58 @@ class _ProfileTabState extends State<ProfileTab> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _parentAccessCard() {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Parent account access',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Invite a parent by email. In development without email delivery, you can share a one-time code yourself. Linking does not share summaries unless you turn on the parent-sharing option above.',
+            ),
+            const SizedBox(height: 12),
+            if (_isLoadingParents)
+              const Center(child: CircularProgressIndicator())
+            else if (_linkedParents.isEmpty)
+              const Text('No parent account is linked yet.')
+            else
+              ..._linkedParents.map(
+                (parent) => ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.family_restroom_outlined),
+                  title: Text(parent.fullName),
+                  subtitle: Text(parent.email),
+                ),
+              ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _parentEmailController,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(
+                labelText: 'Parent email',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 10),
+            FilledButton.icon(
+              onPressed: _isInvitingParent ? null : _inviteParent,
+              icon: const Icon(Icons.mail_outline),
+              label: Text(
+                _isInvitingParent ? 'Sending invite...' : 'Invite parent',
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

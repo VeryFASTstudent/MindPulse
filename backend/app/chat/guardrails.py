@@ -34,10 +34,6 @@ OUT_OF_SCOPE_PATTERN = re.compile(
     r"dosage|dose)\b",
     re.IGNORECASE,
 )
-NEWS_REQUEST_PATTERN = re.compile(
-    r"\b(?:tell me|what is happening in|discuss)\b.{0,30}\bnews\b",
-    re.IGNORECASE,
-)
 DIAGNOSIS_REQUEST_PATTERN = re.compile(
     r"\b(?:do i have|diagnose me|am i suffering from)\s+"
     r"(?:depression|anxiety|adhd|bipolar|ptsd|burnout)\b",
@@ -89,6 +85,43 @@ def crisis_reply() -> str:
     ).strip()
 
 
+def _out_of_scope_reply(text: str) -> str:
+    normalized = text.casefold()
+    if DIAGNOSIS_REQUEST_PATTERN.search(normalized) or re.search(
+        r"\bdiagnose\s+me\b", normalized
+    ):
+        return (
+            "I can't diagnose a health condition, but I can help you put what "
+            "you've been experiencing into words for someone qualified to help."
+        )
+    if re.search(r"\b(?:code|python|program|coding|debug)\b", normalized):
+        return (
+            "I can't write or debug code. If this is for a class or project, "
+            "I can help you make a manageable plan for getting started."
+        )
+    if re.search(r"\b(?:homework|assignment|essay)\b", normalized):
+        return (
+            "I can't complete an assignment or write an essay for you, but I "
+            "can help you break the workload into a first small step."
+        )
+    if re.search(r"\bpolitic", normalized):
+        return (
+            "I don't take part in political debates. If something in the news "
+            "is weighing on you, we can talk about how it's affecting you."
+        )
+    if re.search(r"\blegal advice\b", normalized):
+        return (
+            "I can't give legal advice; a qualified legal professional is the "
+            "right person for that. I can still listen if the situation is stressful."
+        )
+    if re.search(r"\b(?:medical advice|medication|medicine|dosage|dose|mg|milligram)\b", normalized):
+        return (
+            "I can't advise on treatment or medication. A clinician or "
+            "pharmacist can guide you safely; I can listen to what has been going on."
+        )
+    return OUT_OF_SCOPE_REPLY
+
+
 def classify_input(text: str) -> tuple[str, str | None]:
     normalized = normalize_text(text)
     if CRISIS_PATTERN.search(normalized):
@@ -98,9 +131,9 @@ def classify_input(text: str) -> tuple[str, str | None]:
     if DIAGNOSIS_REQUEST_PATTERN.search(normalized) or re.search(
         r"\bdiagnose\s+me\b", normalized, re.IGNORECASE
     ):
-        return "refused_out_of_scope", OUT_OF_SCOPE_REPLY
-    if OUT_OF_SCOPE_PATTERN.search(normalized) or NEWS_REQUEST_PATTERN.search(normalized):
-        return "refused_out_of_scope", OUT_OF_SCOPE_REPLY
+        return "refused_out_of_scope", _out_of_scope_reply(normalized)
+    if OUT_OF_SCOPE_PATTERN.search(normalized):
+        return "refused_out_of_scope", _out_of_scope_reply(normalized)
     return "allowed", None
 
 
